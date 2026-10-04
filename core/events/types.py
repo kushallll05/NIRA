@@ -1,0 +1,15 @@
+NIRA_STARTED = "nira.started"
+NIRA_STOPPING = "nira.stopping"
+NIRA_STOPPED = "nira.stopped"
+
+LISTENING_STARTED = "voice.listening_started"
+LISTENING_STOPPED = "voice.listening_stopped"
+
+SPEECH_RECEIVED = "voice.speech_received"
+
+TASK_STARTED = "task.started"
+TASK_COMPLETED = "task.completed"
+TASK_FAILED = "task.failed"
+
+SCREEN_ACCESS_GRANTED = "security.screen_access_granted"
+SCREEN_ACCESS_REVOKED = "security.screen_access_revoked"

@@ -1,23 +1,15 @@
-"""
-Nira - Autonomous Desktop AI Agent
-
-Application entry point.
-"""
-
-from datetime import datetime
+from core.runtime import NiraRuntime
 
 
-def boot_nira() -> None:
-    """Start the Nira application."""
-    print("=" * 50)
-    print("NIRA")
-    print("Autonomous Desktop AI Agent")
-    print("=" * 50)
-    print(f"Boot time: {datetime.now().astimezone().isoformat()}")
-    print("Status: INITIALIZING")
-    print("Status: ONLINE")
-    print("=" * 50)
+def main() -> None:
+    runtime = NiraRuntime()
+
+    print(f"Running before start: {runtime.is_running}")
+
+    runtime.start(max_ticks=5)
+
+    print(f"Running after stop: {runtime.is_running}")
 
 
 if __name__ == "__main__":
-    boot_nira()
+    main()
