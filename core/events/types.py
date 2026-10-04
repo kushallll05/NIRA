@@ -14,4 +14,13 @@ TASK_FAILED = "task.failed"
 SCREEN_ACCESS_GRANTED = "security.screen_access_granted"
 SCREEN_ACCESS_REVOKED = "security.screen_access_revoked"
 
+PROCESSING_STARTED = "processing.started"
+THINKING_STARTED = "thinking.started"
+
+ACTION_STARTED = "action.started"
+ACTION_COMPLETED = "action.completed"
+
+SPEAKING_STARTED = "voice.speaking_started"
+SPEAKING_STOPPED = "voice.speaking_stopped"
+
 STATE_CHANGED = "state.changed"

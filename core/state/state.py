@@ -35,3 +35,20 @@ class NiraState:
                 else None
             ),
         }
+
+    def start_processing(self) -> None:
+        self.mode = "processing"
+
+    def start_thinking(self) -> None:
+        self.mode = "thinking"
+
+    def start_acting(self) -> None:
+        self.mode = "acting"
+
+    def start_speaking(self) -> None:
+        self.is_speaking = True
+        self.mode = "speaking"
+
+    def stop_speaking(self) -> None:
+        self.is_speaking = False
+        self.mode = "idle"
