@@ -13,3 +13,5 @@ TASK_FAILED = "task.failed"
 
 SCREEN_ACCESS_GRANTED = "security.screen_access_granted"
 SCREEN_ACCESS_REVOKED = "security.screen_access_revoked"
+
+STATE_CHANGED = "state.changed"

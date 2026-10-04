@@ -21,3 +21,17 @@ class NiraState:
 
     def update_interaction(self) -> None:
         self.last_interaction = datetime.now().astimezone()
+
+    def snapshot(self) -> dict:
+        return {
+            "current_task": self.current_task,
+            "current_focus": self.current_focus,
+            "mode": self.mode,
+            "is_listening": self.is_listening,
+            "is_speaking": self.is_speaking,
+            "last_interaction": (
+                self.last_interaction.isoformat()
+                if self.last_interaction
+                else None
+            ),
+        }
