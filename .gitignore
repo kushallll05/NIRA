@@ -43,3 +43,5 @@ htmlcov/
 data/local/
 data/cache/
 data/secure/
+# Nira runtime data
+data/*.db
