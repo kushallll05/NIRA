@@ -24,3 +24,4 @@ SPEAKING_STARTED = "voice.speaking_started"
 SPEAKING_STOPPED = "voice.speaking_stopped"
 
 STATE_CHANGED = "state.changed"
+RUNTIME_TICK = "runtime.tick"

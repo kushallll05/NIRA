@@ -18,7 +18,7 @@ class NiraCore:
             self.events,
         )
 
-        self.runtime = NiraRuntime()
+        self.runtime = NiraRuntime(self.events)
 
     def start(self) -> None:
         self.state.update_interaction()
@@ -32,7 +32,7 @@ class NiraCore:
             )
         )
 
-        self.runtime.start(max_ticks=5)
+        self.runtime.start()
 
     def stop(self) -> None:
         self.events.publish(
