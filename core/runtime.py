@@ -1,9 +1,12 @@
+from autonomy.internal_loop import NiraInternalLoop
 from threading import Event
 from time import monotonic
 
 from core.events.bus import EventBus
 from core.events.event import NiraEvent
 from core.events.types import RUNTIME_TICK
+
+from autonomy.goals import GoalManager
 
 
 
@@ -22,6 +25,12 @@ class NiraRuntime:
     ) -> None:
         self.events = events
         self.tick_interval = tick_interval
+
+        self.goals = GoalManager()
+
+        self.internal_loop = NiraInternalLoop(
+    goals=self.goals,
+)
 
         self._stop_event = Event()
         self._running = False
@@ -84,6 +93,7 @@ class NiraRuntime:
                 },
             )
         )
+        self.internal_loop.run_cycle()
 
     def _wait_for_next_tick(self) -> None:
         """Wait before starting the next cycle."""

@@ -9,7 +9,6 @@ from core.runtime import NiraRuntime
 
 def test_runtime_processes_cycles() -> None:
     events = EventBus()
-
     runtime = NiraRuntime(
         events=events,
         tick_interval=0.01,
@@ -40,3 +39,31 @@ def test_runtime_processes_cycles() -> None:
     assert not runtime.is_running
     assert runtime.tick_count > 0
     assert len(received_ticks) > 0
+
+
+def test_runtime_drives_internal_loop() -> None:
+    events = EventBus()
+
+    runtime = NiraRuntime(
+        events=events,
+        tick_interval=0.01,
+    )
+
+    runtime_thread = Thread(
+        target=runtime.start,
+        daemon=True,
+    )
+
+    runtime_thread.start()
+
+    time.sleep(0.05)
+
+    runtime.stop()
+    runtime_thread.join(timeout=1)
+
+    assert not runtime.is_running
+    assert runtime.tick_count > 0
+    assert (
+        runtime.internal_loop.cycle_count
+        >= runtime.tick_count
+    )
