@@ -1,23 +1,33 @@
-from cognition.context import Context
 from cognition.engine import CognitiveEngine
 from cognition.ollama import OllamaModel
+from conversation.manager import ConversationManager
 
 
-def test_cognitive_engine_with_ollama() -> None:
+def test_cognitive_conversation_pipeline() -> None:
     model = OllamaModel(
         model_name="llama3.2",
     )
 
-    engine = CognitiveEngine(model)
+    conversation = ConversationManager()
 
-    context = Context()
-    context.current_focus = "Testing Nira's Cognitive Core"
-
-    response = engine.respond(
-        user_input="Reply with exactly: Cognitive Core online.",
-        context=context,
+    engine = CognitiveEngine(
+        model=model,
+        conversation=conversation,
     )
 
+    response = engine.respond(
+        "My name is Kushal. Reply briefly."
+    )
+
+    session = conversation.active_session
+
     assert response
-    assert isinstance(response, str)
-    assert len(response.strip()) > 0
+    assert len(session.messages) == 2
+
+    assert session.messages[0].role == "user"
+    assert session.messages[0].content == (
+        "My name is Kushal. Reply briefly."
+    )
+
+    assert session.messages[1].role == "assistant"
+    assert session.messages[1].content == response

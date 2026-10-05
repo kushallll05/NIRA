@@ -1,23 +1,14 @@
-from dataclasses import dataclass, field
+from conversation.message import ConversationMessage
 
 
-@dataclass
-class ConversationMessage:
-    role: str
-    content: str
-
-
-@dataclass
 class Context:
     """
     Information assembled for one cognitive operation.
     """
 
-    messages: list[ConversationMessage] = field(
-        default_factory=list
-    )
-
-    current_focus: str | None = None
+    def __init__(self) -> None:
+        self.messages: list[ConversationMessage] = []
+        self.current_focus: str | None = None
 
     def add_message(
         self,
