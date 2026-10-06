@@ -1,6 +1,11 @@
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import uuid4
+
+
+if TYPE_CHECKING:
+    from autonomy.planning import Plan
 
 
 @dataclass
@@ -26,6 +31,8 @@ class Goal:
     deadline: datetime | None = None
 
     progress: float = 0.0
+
+    active_plan: "Plan | None" = None
 
 
 class GoalManager:
@@ -75,9 +82,7 @@ class GoalManager:
         return list(self._goals.values())
 
     def list_pending_goals(self) -> list[Goal]:
-        """
-        Return unfinished goals ordered by priority.
-        """
+        """Return unfinished goals ordered by priority."""
 
         pending = [
             goal
@@ -94,6 +99,16 @@ class GoalManager:
         )
 
         return pending
+
+    def get_next_pending_goal(self) -> Goal | None:
+        """Return the highest-priority pending goal."""
+
+        pending = self.list_pending_goals()
+
+        if not pending:
+            return None
+
+        return pending[0]
 
     def has_pending_work(self) -> bool:
         """Return whether Nira currently has pending goals."""
