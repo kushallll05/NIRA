@@ -1,4 +1,7 @@
+from autonomy.planning import PlanningEngine
 from autonomy.internal_loop import NiraInternalLoop
+from autonomy.goals import GoalManager
+
 from threading import Event
 from time import monotonic
 
@@ -6,7 +9,7 @@ from core.events.bus import EventBus
 from core.events.event import NiraEvent
 from core.events.types import RUNTIME_TICK
 
-from autonomy.goals import GoalManager
+
 
 
 
@@ -19,18 +22,22 @@ class NiraRuntime:
     """
 
     def __init__(
-        self,
-        events: EventBus,
-        tick_interval: float = 0.1,
+    self,
+    events: EventBus,
+    tick_interval: float = 0.1,
+    planner: PlanningEngine | None = None,
     ) -> None:
         self.events = events
         self.tick_interval = tick_interval
 
         self.goals = GoalManager()
 
+        self.planner = planner
+
         self.internal_loop = NiraInternalLoop(
-    goals=self.goals,
-)
+            goals=self.goals,
+            planner=self.planner,
+        )
 
         self._stop_event = Event()
         self._running = False
