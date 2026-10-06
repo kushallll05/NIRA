@@ -10,15 +10,23 @@ from core.runtime import NiraRuntime
 from core.state.state import NiraState
 from core.state.manager import NiraStateManager
 
-from cognition.ollama import OllamaModel
-from autonomy.planning import PlanningEngine
 from cognition.model import LanguageModel
+from cognition.ollama import OllamaModel
+
+from autonomy.action_resolver import ActionResolver
+from autonomy.action_runner import ActionRunner
+from autonomy.evaluation import EvaluationEngine
+from autonomy.plan_executor import PlanExecutor
+from autonomy.planning import PlanningEngine
+
+from tools.executor import ToolExecutor
+from tools.registry import ToolRegistry
 
 
 class NiraCore:
     def __init__(
-    self,
-    model: LanguageModel | None = None,
+        self,
+        model: LanguageModel | None = None,
     ) -> None:
         self.identity = NiraIdentity()
         self.state = NiraState()
@@ -29,15 +37,43 @@ class NiraCore:
             self.events,
         )
 
+        # AI model
         self.model = model or OllamaModel()
 
+        # Planning
         self.planner = PlanningEngine(
             model=self.model,
         )
 
+        # Tool system
+        self.tool_registry = ToolRegistry()
+
+        self.tool_executor = ToolExecutor(
+            registry=self.tool_registry,
+        )
+
+        self.action_resolver = ActionResolver(
+            registry=self.tool_registry,
+        )
+
+        self.action_runner = ActionRunner(
+            resolver=self.action_resolver,
+            executor=self.tool_executor,
+        )
+
+        self.plan_executor = PlanExecutor(
+            action_runner=self.action_runner,
+        )
+
+        # Evaluation
+        self.evaluation_engine = EvaluationEngine()
+
+        # Runtime
         self.runtime = NiraRuntime(
             events=self.events,
             planner=self.planner,
+            plan_executor=self.plan_executor,
+            evaluation_engine=self.evaluation_engine,
         )
 
     def start(self) -> None:

@@ -1,9 +1,72 @@
+from typing import Any
+
+from autonomy.action_resolver import ActionResolver
+from autonomy.action_runner import ActionRunner
 from autonomy.goals import GoalManager
-from autonomy.internal_loop import NiraInternalLoop
+from autonomy.plan_executor import PlanExecutor
 from autonomy.planning import PlanningEngine
+from autonomy.internal_loop import NiraInternalLoop
+from autonomy.evaluation import EvaluationEngine
+
 from cognition.model import LanguageModel
 
+from tools.base import Tool
+from tools.executor import ToolExecutor
+from tools.registry import ToolRegistry
+from tools.result import ToolResult
+class FakeBrowserOpenTool(Tool):
+    name = "test.browser_open"
 
+    def execute(
+        self,
+        arguments: dict[str, Any],
+    ) -> ToolResult:
+        return ToolResult(
+            success=True,
+            tool_name=self.name,
+            message="Browser opened.",
+            verified=True,
+        )
+
+
+class FakeBrowserSearchTool(Tool):
+    name = "test.browser_search"
+
+    def execute(
+        self,
+        arguments: dict[str, Any],
+    ) -> ToolResult:
+        return ToolResult(
+            success=True,
+            tool_name=self.name,
+            message="Search completed.",
+            data={
+                "query": arguments["query"],
+            },
+            verified=True,
+        )
+
+
+def create_plan_executor() -> PlanExecutor:
+    registry = ToolRegistry()
+
+    registry.register(FakeBrowserOpenTool())
+    registry.register(FakeBrowserSearchTool())
+
+    resolver = ActionResolver(registry)
+
+    tool_executor = ToolExecutor(
+        registry,
+    )
+
+    action_runner = ActionRunner(
+        resolver=resolver,
+        executor=tool_executor,
+    )
+
+    return PlanExecutor(
+        action_runner=action_runner,
+    )
 class FakePlanningModel(LanguageModel):
     """Deterministic model for internal-loop tests."""
 
@@ -22,14 +85,17 @@ class FakePlanningModel(LanguageModel):
 
 def create_loop(
     planner: PlanningEngine | None = None,
+    plan_executor: PlanExecutor | None = None,
+    evaluation_engine: EvaluationEngine | None = None,
 ) -> NiraInternalLoop:
     goals = GoalManager()
 
     return NiraInternalLoop(
         goals=goals,
         planner=planner,
+        plan_executor=plan_executor,
+        evaluation_engine=evaluation_engine,
     )
-
 
 def test_internal_loop_runs_cycle() -> None:
     loop = create_loop()
@@ -147,3 +213,130 @@ def test_internal_loop_reuses_existing_plan() -> None:
 
     assert goal.active_plan is first_result.plan
     assert model.call_count == 1
+
+def test_internal_loop_executes_created_plan() -> None:
+    model = FakePlanningModel(
+        response=(
+            '{"steps": ['
+            '"Open the browser", '
+            '"Search for F1 highlights"'
+            ']}'
+        )
+    )
+
+    planner = PlanningEngine(
+        model=model,
+    )
+
+    plan_executor = create_plan_executor()
+
+    loop = create_loop(
+        planner=planner,
+        plan_executor=plan_executor,
+    )
+
+    goal = loop.goals.add_goal(
+        title="Find F1 highlights",
+        priority=9,
+    )
+
+    result = loop.run_cycle()
+
+    assert result.work_available
+    assert result.action_needed
+    assert result.plan_created
+    assert result.plan is not None
+
+    assert result.execution_started
+    assert result.execution_result is not None
+    assert result.execution_result.success
+
+    assert result.execution_result.completed_steps == 2
+
+    assert result.plan.status == "completed"
+
+    assert all(
+        step.status == "completed"
+        for step in result.plan.steps
+    )
+
+    assert goal.active_plan is result.plan    
+
+def test_internal_loop_evaluates_successful_plan() -> None:
+    model = FakePlanningModel(
+        response=(
+            '{"steps": ['
+            '"Open the browser", '
+            '"Search for F1 highlights"'
+            ']}'
+        )
+    )
+
+    planner = PlanningEngine(
+        model=model,
+    )
+
+    plan_executor = create_plan_executor()
+    evaluation_engine = EvaluationEngine()
+
+    loop = create_loop(
+        planner=planner,
+        plan_executor=plan_executor,
+        evaluation_engine=evaluation_engine,
+    )
+
+    loop.goals.add_goal(
+        title="Find F1 highlights",
+        priority=9,
+    )
+
+    result = loop.run_cycle()
+
+    assert result.execution_started
+    assert result.execution_result is not None
+    assert result.execution_result.success
+
+    assert result.evaluation is not None
+    assert result.evaluation.success
+    assert result.evaluation.goal_progress == 1.0
+    assert not result.evaluation.needs_retry
+    assert not result.evaluation.needs_replan
+
+def test_internal_loop_evaluates_failed_plan() -> None:
+    model = FakePlanningModel(
+        response=(
+            '{"steps": ['
+            '"Open the browser", '
+            '"Do something unknown"'
+            ']}'
+        )
+    )
+
+    planner = PlanningEngine(
+        model=model,
+    )
+
+    plan_executor = create_plan_executor()
+    evaluation_engine = EvaluationEngine()
+
+    loop = create_loop(
+        planner=planner,
+        plan_executor=plan_executor,
+        evaluation_engine=evaluation_engine,
+    )
+
+    loop.goals.add_goal(
+        title="Perform browser task",
+        priority=9,
+    )
+
+    result = loop.run_cycle()
+
+    assert result.execution_started
+    assert result.execution_result is not None
+    assert not result.execution_result.success
+
+    assert result.evaluation is not None
+    assert not result.evaluation.success
+    assert result.evaluation.needs_retry
+    assert result.evaluation.needs_replan    
