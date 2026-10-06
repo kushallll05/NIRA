@@ -4,6 +4,7 @@ from tools.base import Tool
 from tools.executor import ToolExecutor
 from tools.registry import ToolRegistry
 from tools.result import ToolResult
+from tools.action import Action
 
 
 class FakeTool(Tool):
@@ -105,3 +106,74 @@ def test_tool_executor_handles_tool_failure() -> None:
     assert not result.success
     assert not result.verified
     assert result.error == "Something went wrong"
+    
+def test_action_starts_pending() -> None:
+    action = Action(
+        tool_name="test.echo",
+        arguments={
+            "message": "Hello",
+        },
+    )
+
+    assert action.status == "pending"
+
+
+def test_action_status_changes() -> None:
+    action = Action(
+        tool_name="test.echo",
+    )
+
+    action.mark_running()
+
+    assert action.status == "running"
+
+    action.mark_completed()
+
+    assert action.status == "completed"
+
+
+def test_executor_executes_action() -> None:
+    registry = ToolRegistry()
+    registry.register(FakeTool())
+
+    executor = ToolExecutor(registry)
+
+    action = Action(
+        tool_name="test.echo",
+        arguments={
+            "message": "Action executed",
+        },
+    )
+
+    result = executor.execute_action(action)
+
+    assert result.success
+    assert result.verified
+    assert result.message == "Action executed"
+    assert action.status == "completed"
+
+
+def test_executor_marks_failed_action() -> None:
+    class FailingTool(Tool):
+        name = "test.action_failure"
+
+        def execute(
+            self,
+            arguments: dict[str, Any],
+        ) -> ToolResult:
+            raise RuntimeError("Action failed")
+
+    registry = ToolRegistry()
+    registry.register(FailingTool())
+
+    executor = ToolExecutor(registry)
+
+    action = Action(
+        tool_name="test.action_failure",
+    )
+
+    result = executor.execute_action(action)
+
+    assert not result.success
+    assert not result.verified
+    assert action.status == "failed"    
