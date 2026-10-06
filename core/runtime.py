@@ -6,6 +6,7 @@ from autonomy.goals import GoalManager
 from autonomy.internal_loop import NiraInternalLoop
 from autonomy.plan_executor import PlanExecutor
 from autonomy.planning import PlanningEngine
+from autonomy.recovery import RecoveryEngine
 
 from core.events.bus import EventBus
 from core.events.event import NiraEvent
@@ -21,13 +22,14 @@ class NiraRuntime:
     """
 
     def __init__(
-        self,
-        events: EventBus,
-        tick_interval: float = 0.1,
-        planner: PlanningEngine | None = None,
-        plan_executor: PlanExecutor | None = None,
-        evaluation_engine: EvaluationEngine | None = None,
-    ) -> None:
+    self,
+    events: EventBus,
+    tick_interval: float = 0.1,
+    planner: PlanningEngine | None = None,
+    plan_executor: PlanExecutor | None = None,
+    evaluation_engine: EvaluationEngine | None = None,
+    recovery_engine: RecoveryEngine | None = None,
+) -> None:
         self.events = events
         self.tick_interval = tick_interval
 
@@ -36,14 +38,15 @@ class NiraRuntime:
         self.planner = planner
         self.plan_executor = plan_executor
         self.evaluation_engine = evaluation_engine
+        self.recovery_engine = recovery_engine
 
         self.internal_loop = NiraInternalLoop(
             goals=self.goals,
             planner=self.planner,
             plan_executor=self.plan_executor,
             evaluation_engine=self.evaluation_engine,
-        )
-
+            recovery_engine=self.recovery_engine,
+)
         self._stop_event = Event()
         self._running = False
 

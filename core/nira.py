@@ -18,6 +18,7 @@ from autonomy.action_runner import ActionRunner
 from autonomy.evaluation import EvaluationEngine
 from autonomy.plan_executor import PlanExecutor
 from autonomy.planning import PlanningEngine
+from autonomy.recovery import RecoveryEngine
 
 from tools.executor import ToolExecutor
 from tools.registry import ToolRegistry

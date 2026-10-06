@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from autonomy.evaluation import EvaluationResult
 from autonomy.goals import Goal
+from autonomy.plan_executor import PlanExecutionResult
 from autonomy.planning import Plan, PlanningEngine
 
 
@@ -22,7 +23,7 @@ class RecoveryEngine:
     """
     Handles recovery decisions after plan evaluation.
 
-    The initial implementation supports bounded replanning.
+    Recovery can retry the failed plan or create a new plan.
     """
 
     def __init__(
@@ -32,16 +33,16 @@ class RecoveryEngine:
     ) -> None:
         self.planner = planner
         self.max_replans = max_replans
-
         self._replan_counts: dict[str, int] = {}
 
     def recover(
         self,
         goal: Goal,
         evaluation: EvaluationResult,
+        execution_result: PlanExecutionResult | None = None,
     ) -> RecoveryResult:
         """
-        Decide whether the failed goal should be retried or replanned.
+        Decide and prepare the next recovery action.
         """
 
         if evaluation.success:
@@ -52,10 +53,16 @@ class RecoveryEngine:
             )
 
         if not evaluation.needs_replan:
+            if execution_result is not None:
+                failed_step = execution_result.failed_step
+
+                if failed_step is not None:
+                    failed_step.status = "pending"
+
             return RecoveryResult(
-                recovered=False,
+                recovered=True,
                 action="retry",
-                reason="Retry requested before replanning.",
+                reason="Reset the failed step for another attempt.",
             )
 
         if self.planner is None:
