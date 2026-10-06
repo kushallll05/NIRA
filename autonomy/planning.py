@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from autonomy.goals import Goal
 from cognition.model import LanguageModel
+from tools.action import Action
 
 
 @dataclass
@@ -17,8 +18,26 @@ class PlanStep:
         default_factory=lambda: str(uuid4())
     )
     status: str = "pending"
+    action: Action | None = None
 
+    def attach_action(
+        self,
+        action: Action,
+    ) -> None:
+        """Attach the action that will execute this step."""
+        self.action = action
 
+    def mark_running(self) -> None:
+        """Mark this plan step as currently executing."""
+        self.status = "running"
+
+    def mark_completed(self) -> None:
+        """Mark this plan step as completed."""
+        self.status = "completed"
+
+    def mark_failed(self) -> None:
+        """Mark this plan step as failed."""
+        self.status = "failed"
 @dataclass
 class Plan:
     """
