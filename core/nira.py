@@ -32,6 +32,11 @@ from tools.browser.browser import (
     BrowserClickTool,
     BrowserTypeTool,
     BrowserPressKeyTool,
+    BrowserScrollTool,
+    BrowserBackTool,
+    BrowserForwardTool,
+    BrowserNewTabTool,
+    BrowserSwitchTabTool,
 )
 class NiraCore:
     def __init__(
@@ -94,7 +99,31 @@ class NiraCore:
                 controller=self.browser_controller,
             )
         )
-
+        self.tool_registry.register(
+            BrowserScrollTool(
+                controller=self.browser_controller,
+            )
+        )
+        self.tool_registry.register(
+            BrowserBackTool(
+                controller=self.browser_controller,
+            )
+        )
+        self.tool_registry.register(
+            BrowserForwardTool(
+                controller=self.browser_controller,
+            )
+        )
+        self.tool_registry.register(
+            BrowserNewTabTool(
+                controller=self.browser_controller,
+            )
+        )
+        self.tool_registry.register(
+            BrowserSwitchTabTool(
+                controller=self.browser_controller,
+            )
+        )
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
         )

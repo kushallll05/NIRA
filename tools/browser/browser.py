@@ -166,6 +166,65 @@ class BrowserController:
                 error=str(error),
             )
 
+    def go_back(self) -> ToolResult:
+        if self._page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.back",
+                error="Browser is not open.",
+            )
+
+        try:
+            self._page.go_back(wait_until="domcontentloaded")
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.back",
+                message="Navigated back.",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.back",
+                error=str(error),
+            )
+
+
+    def go_forward(self) -> ToolResult:
+        if self._page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.forward",
+                error="Browser is not open.",
+            )
+
+        try:
+            self._page.go_forward(wait_until="domcontentloaded")
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.forward",
+                message="Navigated forward.",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.forward",
+                error=str(error),
+            )    
+
     def press_key(self, selector: str, key: str) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -208,6 +267,50 @@ class BrowserController:
                 tool_name="browser.press_key",
                 error=str(error),
             )
+    def scroll(self, direction: str = "down", amount: int = 600) -> ToolResult:
+        if self._page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.scroll",
+                error="Browser is not open.",
+            )
+
+        if direction not in {"up", "down"}:
+            return ToolResult(
+                success=False,
+                tool_name="browser.scroll",
+                error="Direction must be 'up' or 'down'.",
+            )
+
+        if amount <= 0:
+            return ToolResult(
+                success=False,
+                tool_name="browser.scroll",
+                error="Scroll amount must be positive.",
+            )
+
+        try:
+            distance = amount if direction == "down" else -amount
+
+            self._page.mouse.wheel(0, distance)
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.scroll",
+                message=f"Scrolled {direction} by {amount}px.",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.scroll",
+                error=str(error),
+            )
 
     def close(self) -> None:
         if self._browser is not None:
@@ -247,6 +350,88 @@ class BrowserController:
             return ToolResult(
                 success=False,
                 tool_name="browser.read_page",
+                error=str(error),
+            )
+
+    def new_tab(self, url: str | None = None) -> ToolResult:
+        if self._browser is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.new_tab",
+                error="Browser is not open.",
+            )
+
+        try:
+            self._page = self._browser.new_page()
+
+            if url:
+                if not url.startswith(("http://", "https://")):
+                    return ToolResult(
+                        success=False,
+                        tool_name="browser.new_tab",
+                        error="Only HTTP and HTTPS URLs are allowed.",
+                    )
+
+                self._page.goto(
+                    url,
+                    wait_until="domcontentloaded",
+                )
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.new_tab",
+                message="New browser tab created.",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.new_tab",
+                error=str(error),
+            )
+
+    def switch_tab(self, index: int) -> ToolResult:
+        if self._browser is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.switch_tab",
+                error="Browser is not open.",
+            )
+
+        pages = self._browser.contexts[0].pages
+
+        if index < 0 or index >= len(pages):
+            return ToolResult(
+                success=False,
+                tool_name="browser.switch_tab",
+                error=f"Invalid tab index: {index}",
+            )
+
+        try:
+            self._page = pages[index]
+            self._page.bring_to_front()
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.switch_tab",
+                message=f"Switched to tab {index}.",
+                data={
+                    "tab_index": index,
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.switch_tab",
                 error=str(error),
             )
 
@@ -410,3 +595,91 @@ class BrowserPressKeyTool(Tool):
             selector,
             key,
         )
+
+class BrowserScrollTool(Tool):
+    name = "browser.scroll"
+    description = "Scroll the current webpage."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        direction = str(
+            arguments.get("direction", "down")
+        ).strip().lower()
+
+        try:
+            amount = int(
+                arguments.get("amount", 600)
+            )
+        except (TypeError, ValueError):
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Scroll amount must be an integer.",
+            )
+
+        return self.controller.scroll(
+            direction=direction,
+            amount=amount,
+        )
+
+class BrowserBackTool(Tool):
+    name = "browser.back"
+    description = "Navigate the browser back."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        return self.controller.go_back()
+
+
+class BrowserForwardTool(Tool):
+    name = "browser.forward"
+    description = "Navigate the browser forward."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        return self.controller.go_forward()
+
+class BrowserNewTabTool(Tool):
+    name = "browser.new_tab"
+    description = "Open a new browser tab."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        url = arguments.get("url")
+
+        if url is not None:
+            url = str(url).strip()
+
+        return self.controller.new_tab(url)
+
+class BrowserSwitchTabTool(Tool):
+    name = "browser.switch_tab"
+    description = "Switch to an open browser tab."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            index = int(arguments.get("index", -1))
+        except (TypeError, ValueError):
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Tab index must be an integer.",
+            )
+
+        return self.controller.switch_tab(index)
