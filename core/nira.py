@@ -23,6 +23,12 @@ from autonomy.recovery import RecoveryEngine
 from tools.executor import ToolExecutor
 from tools.registry import ToolRegistry
 
+from tools.browser.browser import (
+    BrowserController,
+    BrowserOpenTool,
+    BrowserSearchTool,
+)
+from tools.browser.browser import BrowserNavigateTool
 
 class NiraCore:
     def __init__(
@@ -49,6 +55,26 @@ class NiraCore:
         # Tool system
         self.tool_registry = ToolRegistry()
 
+        self.browser_controller = BrowserController()
+
+        self.tool_registry.register(
+            BrowserOpenTool(
+                controller=self.browser_controller,
+            )
+        )
+
+        self.tool_registry.register(
+            BrowserSearchTool(
+                controller=self.browser_controller,
+            )
+        )
+
+        self.tool_registry.register(
+            BrowserNavigateTool(
+                controller=self.browser_controller,
+            )
+)
+
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
         )
@@ -68,6 +94,9 @@ class NiraCore:
 
         # Evaluation
         self.evaluation_engine = EvaluationEngine()
+        self.recovery_engine = RecoveryEngine(
+            planner=self.planner,
+ )
 
         # Runtime
         self.runtime = NiraRuntime(
@@ -75,7 +104,8 @@ class NiraCore:
             planner=self.planner,
             plan_executor=self.plan_executor,
             evaluation_engine=self.evaluation_engine,
-        )
+            recovery_engine=self.recovery_engine,
+    )
 
     def start(self) -> None:
         self.state.update_interaction()
