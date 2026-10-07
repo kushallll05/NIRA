@@ -4,6 +4,8 @@ from tools.action import Action
 from tools.registry import ToolRegistry
 from tools.result import ToolResult
 
+from security.authorization import AuthorizationEngine
+
 
 class ToolExecutor:
     """
@@ -13,8 +15,10 @@ class ToolExecutor:
     def __init__(
         self,
         registry: ToolRegistry,
+        authorization: AuthorizationEngine | None = None,
     ) -> None:
         self.registry = registry
+        self.authorization = authorization or AuthorizationEngine()
 
     def execute(
         self,
@@ -34,6 +38,15 @@ class ToolExecutor:
                 success=False,
                 tool_name=tool_name,
                 error=f"Unknown tool: {tool_name}",
+            )
+
+        decision = self.authorization.authorize(tool)
+
+        if not decision.allowed:
+            return ToolResult(
+                success=False,
+                tool_name=tool_name,
+                error=decision.reason,
             )
 
         try:

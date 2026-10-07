@@ -177,3 +177,48 @@ def test_executor_marks_failed_action() -> None:
     assert not result.success
     assert not result.verified
     assert action.status == "failed"    
+
+def test_tool_executor_blocks_sensitive_tool() -> None:
+    registry = ToolRegistry()
+
+    tool = FakeTool()
+    tool.name = "test.sensitive"
+    tool.result = ToolResult(
+        success=True,
+        tool_name="test.sensitive",
+        verified=True,
+    )
+    tool.risk_level = "sensitive"
+
+    registry.register(tool)
+
+    executor = ToolExecutor(registry)
+
+    result = executor.execute("test.sensitive")
+
+    assert result.success is False
+    assert result.verified is False
+    assert "confirmation" in result.error.lower()
+
+
+def test_tool_executor_allows_safe_tool() -> None:
+    registry = ToolRegistry()
+
+    tool = FakeTool()
+    tool.name = "test.safe"
+    tool.result = ToolResult(
+        success=True,
+        tool_name="test.safe",
+    verified=True,
+)
+    
+    tool.risk_level = "safe"
+
+    registry.register(tool)
+
+    executor = ToolExecutor(registry)
+
+    result = executor.execute("test.safe")
+
+    assert result.success is True
+    assert result.verified is True
