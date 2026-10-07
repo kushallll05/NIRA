@@ -27,9 +27,12 @@ from tools.browser.browser import (
     BrowserController,
     BrowserOpenTool,
     BrowserSearchTool,
+    BrowserNavigateTool,
+    BrowserReadPageTool,
+    BrowserClickTool,
+    BrowserTypeTool,
+    BrowserPressKeyTool,
 )
-from tools.browser.browser import BrowserNavigateTool
-
 class NiraCore:
     def __init__(
         self,
@@ -73,7 +76,24 @@ class NiraCore:
             BrowserNavigateTool(
                 controller=self.browser_controller,
             )
-)
+        )
+
+        self.tool_registry.register(
+            BrowserClickTool(
+                controller=self.browser_controller,
+            )
+        )
+
+        self.tool_registry.register(
+            BrowserPressKeyTool(
+                controller=self.browser_controller,
+            )
+        )
+        self.tool_registry.register(
+            BrowserTypeTool(
+                controller=self.browser_controller,
+            )
+        )
 
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
@@ -106,6 +126,11 @@ class NiraCore:
             evaluation_engine=self.evaluation_engine,
             recovery_engine=self.recovery_engine,
     )
+        self.tool_registry.register(
+            BrowserReadPageTool(
+                controller=self.browser_controller,
+            )
+        )
 
     def start(self) -> None:
         self.state.update_interaction()

@@ -92,6 +92,123 @@ class BrowserController:
                 error=str(error),
         )
 
+    def click(self, selector: str) -> ToolResult:
+        if self._page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.click",
+                error="Browser is not open.",
+            )
+
+        if not selector.strip():
+            return ToolResult(
+                success=False,
+                tool_name="browser.click",
+                error="Selector is required.",
+            )
+
+        try:
+            self._page.locator(selector).first.click(
+                timeout=10000
+            )
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.click",
+                message=f"Clicked element: {selector}",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.click",
+                error=str(error),
+            )
+        
+    def type_text(self, selector: str, text: str) -> ToolResult:
+        if self._page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.type",
+                error="Browser is not open.",
+            )
+
+        if not selector.strip():
+            return ToolResult(
+                success=False,
+                tool_name="browser.type",
+                error="Selector is required.",
+            )
+
+        try:
+            self._page.locator(selector).first.fill(text)
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.type",
+                message=f"Typed text into: {selector}",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.type",
+                error=str(error),
+            )
+
+    def press_key(self, selector: str, key: str) -> ToolResult:
+        if self._page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.press_key",
+                error="Browser is not open.",
+            )
+
+        if not selector.strip():
+            return ToolResult(
+                success=False,
+                tool_name="browser.press_key",
+                error="Selector is required.",
+            )
+
+        if not key.strip():
+            return ToolResult(
+                success=False,
+                tool_name="browser.press_key",
+                error="Key is required.",
+            )
+
+        try:
+            self._page.locator(selector).first.press(key)
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.press_key",
+                message=f"Pressed {key} on {selector}",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.press_key",
+                error=str(error),
+            )
+
     def close(self) -> None:
         if self._browser is not None:
             self._browser.close()
@@ -102,6 +219,36 @@ class BrowserController:
             self._playwright = None
 
         self._page = None
+
+    def read_page(self) -> ToolResult:
+        if self._page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.read_page",
+                error="Browser is not open.",
+            )
+
+        try:
+            text = self._page.locator("body").inner_text()
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.read_page",
+                message="Page text read successfully.",
+                data={
+                    "url": self._page.url,
+                    "title": self._page.title(),
+                    "text": text,
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.read_page",
+                error=str(error),
+            )
 
 
 class BrowserOpenTool(Tool):
@@ -175,3 +322,91 @@ class BrowserSearchTool(Tool):
         )
 
         return self.controller.open(url)
+
+class BrowserReadPageTool(Tool):
+    name = "browser.read_page"
+    description = "Read the visible text from the current webpage."
+    risk_level = "safe"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        return self.controller.read_page()
+
+class BrowserClickTool(Tool):
+    name = "browser.click"
+    description = "Click an element on the current webpage."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        selector = str(
+            arguments.get("selector", "")
+        ).strip()
+
+        if not selector:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Selector is required.",
+            )
+
+        return self.controller.click(selector)
+
+class BrowserTypeTool(Tool):
+    name = "browser.type"
+    description = "Type text into an element on the current webpage."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        selector = str(arguments.get("selector", "")).strip()
+        text = str(arguments.get("text", ""))
+
+        if not selector:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Selector is required.",
+            )
+
+        return self.controller.type_text(
+            selector,
+            text,
+        )    
+
+class BrowserPressKeyTool(Tool):
+    name = "browser.press_key"
+    description = "Press a keyboard key on a webpage element."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        selector = str(arguments.get("selector", "")).strip()
+        key = str(arguments.get("key", "")).strip()
+
+        if not selector:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Selector is required.",
+            )
+
+        if not key:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Key is required.",
+            )
+
+        return self.controller.press_key(
+            selector,
+            key,
+        )
