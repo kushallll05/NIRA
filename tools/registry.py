@@ -38,3 +38,17 @@ class ToolRegistry:
         """Return all registered tools."""
 
         return list(self._tools.values())
+
+    def capabilities(self) -> list[dict[str, object]]:
+        """Return structured descriptions of registered tools."""
+
+        return [
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "risk_level": tool.risk_level,
+                "argument_schema": tool.argument_schema,
+                "optional_arguments": list(tool.optional_arguments),
+            }
+            for tool in self._tools.values()
+        ]

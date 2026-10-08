@@ -52,17 +52,7 @@ class ToolSelector:
         )
 
     def _build_prompt(self, instruction: str) -> str:
-        tools = []
-
-        for tool in self.registry.list_tools():
-            tools.append(
-                {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "risk_level": tool.risk_level,
-                    "argument_schema": tool.argument_schema,
-                }
-            )
+        tools = self.registry.capabilities()
 
         return (
             "Select the best tool for the instruction.\n\n"

@@ -78,6 +78,13 @@ class NiraInternalLoop:
                     execution_result=execution_result,
                 )
 
+                if (
+                    recovery_result is not None
+                    and recovery_result.action == "replan"
+                    and recovery_result.new_plan is not None
+                ):
+                    plan = recovery_result.new_plan
+
         return InternalCycleResult(
             observed=observed,
             state_updated=state_updated,
@@ -146,13 +153,4 @@ class NiraInternalLoop:
             goal=goal,
             evaluation=evaluation,
             execution_result=execution_result,
-        )
-        goal = self.goals.get_next_pending_goal()
-
-        if goal is None:
-            return None
-
-        return self.recovery_engine.recover(
-            goal=goal,
-            evaluation=evaluation,
         )

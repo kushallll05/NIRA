@@ -16,6 +16,7 @@ from tools.registry import ToolRegistry
 from tools.result import ToolResult
 from cognition.tool_selector import ToolSelection
 from tools.action import Action
+from autonomy.recovery import RecoveryEngine
 class FakeBrowserOpenTool(Tool):
     name = "browser.open"
 
@@ -89,6 +90,7 @@ def create_loop(
     planner: PlanningEngine | None = None,
     plan_executor: PlanExecutor | None = None,
     evaluation_engine: EvaluationEngine | None = None,
+    recovery_engine: RecoveryEngine | None = None,
 ) -> NiraInternalLoop:
     goals = GoalManager()
 
@@ -97,6 +99,7 @@ def create_loop(
         planner=planner,
         plan_executor=plan_executor,
         evaluation_engine=evaluation_engine,
+        recovery_engine=recovery_engine,
     )
 
 def test_internal_loop_runs_cycle() -> None:
@@ -342,7 +345,7 @@ def test_internal_loop_evaluates_failed_plan() -> None:
     assert not result.evaluation.success
     assert result.evaluation.needs_retry
     assert result.evaluation.needs_replan  
-      
+
 def test_internal_loop_executes_selector_resolved_plan() -> None:
     class FakeSelector:
         def select(self, instruction: str) -> ToolSelection:
@@ -409,3 +412,215 @@ def test_internal_loop_executes_selector_resolved_plan() -> None:
     assert result.plan.steps[0].action.tool_name == "browser.open"
 
     assert goal.active_plan is result.plan
+def test_internal_loop_retries_failed_step_on_next_cycle() -> None:
+    class RetryTool(Tool):
+        name = "test.retry"
+
+        attempts = 0
+
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            self.attempts += 1
+
+            if self.attempts == 1:
+                return ToolResult(
+                    success=False,
+                    tool_name=self.name,
+                    error="Temporary failure.",
+                    verified=False,
+                )
+
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message="Retry succeeded.",
+                verified=True,
+            )
+
+    class RetrySelector:
+        def select(self, instruction: str) -> ToolSelection:
+            return ToolSelection(
+                success=True,
+                action=Action(
+                    tool_name="test.retry",
+                    description=instruction,
+                ),
+            )
+
+    registry = ToolRegistry()
+    retry_tool = RetryTool()
+    registry.register(retry_tool)
+
+    resolver = ActionResolver(
+        registry,
+        tool_selector=RetrySelector(),
+    )
+
+    tool_executor = ToolExecutor(registry)
+
+    action_runner = ActionRunner(
+        resolver=resolver,
+        executor=tool_executor,
+    )
+
+    plan_executor = PlanExecutor(
+        action_runner=action_runner,
+    )
+
+    planner_model = FakePlanningModel(
+        response='{"steps": ["Try the operation"]}'
+    )
+
+    planner = PlanningEngine(
+        model=planner_model,
+    )
+
+    evaluation_engine = EvaluationEngine()
+
+    recovery_engine = RecoveryEngine()
+
+    loop = create_loop(
+        planner=planner,
+        plan_executor=plan_executor,
+        evaluation_engine=evaluation_engine,
+        recovery_engine=recovery_engine,
+    )
+
+    goal = loop.goals.add_goal(
+        title="Retry operation",
+        priority=9,
+    )
+
+    first = loop.run_cycle()
+
+    assert first.execution_result is not None
+    assert not first.execution_result.success
+
+    assert first.recovery_result is not None
+    assert first.recovery_result.action == "retry"
+
+    assert goal.active_plan is not None
+    assert goal.active_plan.steps[0].status == "pending"
+
+    second = loop.run_cycle()
+
+    assert second.execution_result is not None
+    assert second.execution_result.success
+
+    assert second.plan is not None
+    assert second.plan.status == "completed"
+
+    assert retry_tool.attempts == 2
+
+
+def test_internal_loop_replaces_plan_after_recovery_replan():
+    class FirstStepTool(Tool):
+        name = "test.first"
+        description = "Complete the first step."
+        risk_level = "safe"
+        argument_schema = {}
+        optional_arguments = set()
+
+        def execute(self, arguments):
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message="First step completed.",
+                verified=True,
+            )
+
+    class FailingTool(Tool):
+        name = "test.failing"
+        description = "Fail the second step."
+        risk_level = "safe"
+        argument_schema = {}
+        optional_arguments = set()
+
+        def execute(self, arguments):
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Second step failed.",
+                verified=False,
+            )
+
+    class ReplanSelector:
+        def select(self, instruction):
+            if "first" in instruction.lower():
+                return ToolSelection(
+                    success=True,
+                    action=Action(
+                        tool_name="test.first",
+                        description=instruction,
+                    ),
+                )
+
+            return ToolSelection(
+                success=True,
+                action=Action(
+                    tool_name="test.failing",
+                    description=instruction,
+                ),
+            )
+
+    registry = ToolRegistry()
+    registry.register(FirstStepTool())
+    registry.register(FailingTool())
+
+    selector = ReplanSelector()
+
+    resolver = ActionResolver(
+        registry=registry,
+        tool_selector=selector,
+    )
+
+    executor = ToolExecutor(registry=registry)
+    runner = ActionRunner(
+        resolver=resolver,
+        executor=executor,
+    )
+
+    plan_executor = PlanExecutor(
+        action_runner=runner,
+    )
+
+    class ReplanModel:
+        def generate(self, prompt, system_prompt=None):
+            return '{"steps": ["Complete the first step", "Fail the second step"]}'
+
+    planner = PlanningEngine(model=ReplanModel())
+
+    goals = GoalManager()
+    goal = goals.add_goal(
+        title="Test replanning",
+        description="Test recovery replanning.",
+    )
+
+    evaluation_engine = EvaluationEngine()
+
+    recovery_engine = RecoveryEngine(
+        planner=planner,
+        max_replans=2,
+    )
+
+    loop = NiraInternalLoop(
+        goals=goals,
+        planner=planner,
+        plan_executor=plan_executor,
+        evaluation_engine=evaluation_engine,
+        recovery_engine=recovery_engine,
+    )
+
+    result = loop.run_cycle()
+
+    assert result.execution_result is not None
+    assert result.execution_result.success is False
+
+    assert result.evaluation is not None
+    assert result.evaluation.needs_replan is True
+
+    assert result.recovery_result is not None
+    assert result.recovery_result.action == "replan"
+
+    assert result.recovery_result.new_plan is not None
+    assert result.plan is result.recovery_result.new_plan
+    assert goal.active_plan is result.recovery_result.new_plan
