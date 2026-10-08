@@ -8,6 +8,8 @@ from tools.executor import ToolExecutor
 from tools.registry import ToolRegistry
 from tools.result import ToolResult
 
+from cognition.tool_selector import ToolSelection
+from tools.action import Action
 
 class FakeBrowserOpenTool(Tool):
     name = "browser.open"
@@ -141,3 +143,44 @@ def test_action_runner_requires_verification() -> None:
 
     assert not result.success
     assert step.status == "failed"
+
+def test_action_runner_executes_selector_resolved_action() -> None:
+    class FakeSelector:
+        def select(self, instruction: str) -> ToolSelection:
+            return ToolSelection(
+                success=True,
+                action=Action(
+                    tool_name="browser.open",
+                    description=instruction,
+                ),
+            )
+
+    registry = ToolRegistry()
+    registry.register(FakeBrowserOpenTool())
+
+    resolver = ActionResolver(
+        registry,
+        tool_selector=FakeSelector(),
+    )
+
+    executor = ToolExecutor(registry)
+
+    runner = ActionRunner(
+        resolver=resolver,
+        executor=executor,
+    )
+
+    step = PlanStep(
+        description="Open the browser",
+    )
+
+    result = runner.run(step)
+
+    assert result.success
+    assert result.result is not None
+    assert result.result.verified
+    assert result.result.tool_name == "browser.open"
+    assert step.status == "completed"
+    assert step.action is not None
+    assert step.action.tool_name == "browser.open"
+    assert step.action.status == "completed"

@@ -14,6 +14,8 @@ from tools.base import Tool
 from tools.executor import ToolExecutor
 from tools.registry import ToolRegistry
 from tools.result import ToolResult
+from cognition.tool_selector import ToolSelection
+from tools.action import Action
 class FakeBrowserOpenTool(Tool):
     name = "browser.open"
 
@@ -339,4 +341,71 @@ def test_internal_loop_evaluates_failed_plan() -> None:
     assert result.evaluation is not None
     assert not result.evaluation.success
     assert result.evaluation.needs_retry
-    assert result.evaluation.needs_replan    
+    assert result.evaluation.needs_replan  
+      
+def test_internal_loop_executes_selector_resolved_plan() -> None:
+    class FakeSelector:
+        def select(self, instruction: str) -> ToolSelection:
+            return ToolSelection(
+                success=True,
+                action=Action(
+                    tool_name="browser.open",
+                    description=instruction,
+                ),
+            )
+
+    registry = ToolRegistry()
+    registry.register(FakeBrowserOpenTool())
+
+    resolver = ActionResolver(
+        registry,
+        tool_selector=FakeSelector(),
+    )
+
+    tool_executor = ToolExecutor(registry)
+
+    action_runner = ActionRunner(
+        resolver=resolver,
+        executor=tool_executor,
+    )
+
+    plan_executor = PlanExecutor(
+        action_runner=action_runner,
+    )
+
+    model = FakePlanningModel(
+        response='{"steps": ["Open the browser"]}'
+    )
+
+    planner = PlanningEngine(
+        model=model,
+    )
+
+    loop = create_loop(
+        planner=planner,
+        plan_executor=plan_executor,
+    )
+
+    goal = loop.goals.add_goal(
+        title="Open browser through selector",
+        priority=9,
+    )
+
+    result = loop.run_cycle()
+
+    assert result.work_available
+    assert result.action_needed
+    assert result.plan_created
+
+    assert result.execution_started
+    assert result.execution_result is not None
+    assert result.execution_result.success
+    assert result.execution_result.completed_steps == 1
+
+    assert result.plan is not None
+    assert result.plan.status == "completed"
+
+    assert result.plan.steps[0].action is not None
+    assert result.plan.steps[0].action.tool_name == "browser.open"
+
+    assert goal.active_plan is result.plan

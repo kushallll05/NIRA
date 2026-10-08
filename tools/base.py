@@ -13,6 +13,12 @@ class Tool(ABC):
     description: str = ""
     risk_level: str = "safe"
 
+    # Expected arguments:
+    # {
+    #     "argument_name": "type"
+    # }
+    argument_schema: dict[str, str] = {}
+    optional_arguments: set[str] = set()
     @abstractmethod
     def execute(
         self,

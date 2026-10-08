@@ -60,6 +60,7 @@ class ToolSelector:
                     "name": tool.name,
                     "description": tool.description,
                     "risk_level": tool.risk_level,
+                    "argument_schema": tool.argument_schema,
                 }
             )
 
@@ -105,6 +106,17 @@ class ToolSelector:
                 error=f"Selected tool is not registered: {tool_name}",
             )
 
+        argument_error = self._validate_arguments(
+            tool_name=tool_name,
+            arguments=arguments,
+        )
+
+        if argument_error is not None:
+            return ToolSelection(
+                success=False,
+                error=argument_error,
+            )
+
         action = Action(
             tool_name=tool_name,
             arguments=arguments,
@@ -115,6 +127,44 @@ class ToolSelector:
             success=True,
             action=action,
         )
+    
+    def _validate_arguments(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any],
+    ) -> str | None:
+        tool = self.registry.get(tool_name)
+
+        if tool is None:
+            return f"Selected tool is not registered: {tool_name}"
+
+        for argument_name, argument_type in tool.argument_schema.items():
+            if argument_name not in arguments:
+                if argument_name in tool.optional_arguments:
+                    continue
+
+                return (
+                    f"{tool_name} requires argument "
+                    f"'{argument_name}'."
+                )
+
+            value = arguments[argument_name]
+
+            if argument_type == "string":
+                if not isinstance(value, str) or not value.strip():
+                    return (
+                        f"{tool_name} requires a non-empty "
+                        f"string '{argument_name}'."
+                    )
+
+            if argument_type == "integer":
+                if isinstance(value, bool) or not isinstance(value, int):
+                    return (
+                        f"{tool_name} requires an integer "
+                        f"'{argument_name}'."
+                    )
+
+        return None
 
     @staticmethod
     def _system_prompt() -> str:

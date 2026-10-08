@@ -532,6 +532,11 @@ class BrowserOpenTool(Tool):
     description = "Open a webpage in Nira's browser."
     risk_level = "controlled"
 
+    argument_schema = {
+        "url": "string",
+        }
+    
+
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
 
@@ -553,11 +558,15 @@ class BrowserOpenTool(Tool):
             )
 
         return self.controller.open(url)
-
+    
 class BrowserNavigateTool(Tool):
     name = "browser.navigate"
     description = "Navigate Nira's browser to a webpage."
     risk_level = "controlled"
+
+    argument_schema = {
+    "url": "string",
+    }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -579,6 +588,10 @@ class BrowserSearchTool(Tool):
     description = "Search the web using Nira's browser."
     risk_level = "controlled"
 
+    argument_schema = {
+        "query": "string",
+    }
+
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
 
@@ -598,11 +611,15 @@ class BrowserSearchTool(Tool):
         )
 
         return self.controller.open(url)
+    
+        
 
 class BrowserReadPageTool(Tool):
     name = "browser.read_page"
     description = "Read the visible text from the current webpage."
     risk_level = "safe"
+
+    argument_schema = {}
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -614,6 +631,10 @@ class BrowserClickTool(Tool):
     name = "browser.click"
     description = "Click an element on the current webpage."
     risk_level = "controlled"
+
+    argument_schema = {
+        "selector": "string",
+    }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -636,6 +657,11 @@ class BrowserTypeTool(Tool):
     name = "browser.type"
     description = "Type text into an element on the current webpage."
     risk_level = "controlled"
+
+    argument_schema = {
+        "selector": "string",
+        "text": "string",
+    }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -660,6 +686,11 @@ class BrowserPressKeyTool(Tool):
     name = "browser.press_key"
     description = "Press a keyboard key on a webpage element."
     risk_level = "controlled"
+
+    argument_schema = {
+        "selector": "string",
+        "key": "string",
+    }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -692,6 +723,10 @@ class BrowserScrollTool(Tool):
     description = "Scroll the current webpage."
     risk_level = "controlled"
 
+    argument_schema = {
+        "direction": "string",
+    }
+
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
 
@@ -720,6 +755,7 @@ class BrowserBackTool(Tool):
     name = "browser.back"
     description = "Navigate the browser back."
     risk_level = "controlled"
+    argument_schema = {}
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -733,6 +769,8 @@ class BrowserForwardTool(Tool):
     description = "Navigate the browser forward."
     risk_level = "controlled"
 
+    argument_schema = {}
+
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
 
@@ -743,6 +781,13 @@ class BrowserNewTabTool(Tool):
     name = "browser.new_tab"
     description = "Open a new browser tab."
     risk_level = "controlled"
+
+    argument_schema = {
+        "url": "string",
+    }
+    optional_arguments = {
+    "url",
+    }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -759,6 +804,10 @@ class BrowserSwitchTabTool(Tool):
     name = "browser.switch_tab"
     description = "Switch to an open browser tab."
     risk_level = "controlled"
+
+    argument_schema = {
+        "index": "integer",
+    }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
@@ -780,6 +829,8 @@ class BrowserListTabsTool(Tool):
         description = "List all open browser tabs."
         risk_level = "safe"
 
+        argument_schema = {}
+
         def __init__(self, controller: BrowserController) -> None:
             self.controller = controller
 
@@ -790,6 +841,10 @@ class BrowserCloseTabTool(Tool):
     name = "browser.close_tab"
     description = "Close an open browser tab."
     risk_level = "controlled"
+
+    argument_schema = {
+        "index": "integer",
+    }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
