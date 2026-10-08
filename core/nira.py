@@ -37,7 +37,11 @@ from tools.browser.browser import (
     BrowserForwardTool,
     BrowserNewTabTool,
     BrowserSwitchTabTool,
+    BrowserListTabsTool,
+    BrowserCloseTabTool,
 )
+from cognition.tool_selector import ToolSelector
+from cognition.tool_selector import ToolSelector
 class NiraCore:
     def __init__(
         self,
@@ -124,12 +128,28 @@ class NiraCore:
                 controller=self.browser_controller,
             )
         )
+        self.tool_registry.register(
+            BrowserListTabsTool(
+                controller=self.browser_controller,
+            )
+        )
+        self.tool_registry.register(
+            BrowserCloseTabTool(
+                controller=self.browser_controller,
+            )
+        )
+
         self.tool_executor = ToolExecutor(
+            registry=self.tool_registry,
+        )
+        self.tool_selector = ToolSelector(
+            model=self.model,
             registry=self.tool_registry,
         )
 
         self.action_resolver = ActionResolver(
             registry=self.tool_registry,
+            tool_selector=self.tool_selector,
         )
 
         self.action_runner = ActionRunner(

@@ -11,6 +11,7 @@ class BrowserController:
     def __init__(self) -> None:
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
+        self._context = None
         self._page: Page | None = None
 
     def open(self, url: str) -> ToolResult:
@@ -30,8 +31,11 @@ class BrowserController:
                     headless=False
                 )
 
+            if self._context is None:
+                self._context = self._browser.new_context()
+
             if self._page is None:
-                self._page = self._browser.new_page()
+                self._page = self._context.new_page()
 
             self._page.goto(url, wait_until="domcontentloaded")
 
@@ -321,6 +325,7 @@ class BrowserController:
             self._playwright.stop()
             self._playwright = None
 
+        self._context = None
         self._page = None
 
     def read_page(self) -> ToolResult:
@@ -354,7 +359,7 @@ class BrowserController:
             )
 
     def new_tab(self, url: str | None = None) -> ToolResult:
-        if self._browser is None:
+        if self._context is None:
             return ToolResult(
                 success=False,
                 tool_name="browser.new_tab",
@@ -362,7 +367,7 @@ class BrowserController:
             )
 
         try:
-            self._page = self._browser.new_page()
+            self._page = self._context.new_page()
 
             if url:
                 if not url.startswith(("http://", "https://")):
@@ -394,7 +399,7 @@ class BrowserController:
                 tool_name="browser.new_tab",
                 error=str(error),
             )
-
+        
     def switch_tab(self, index: int) -> ToolResult:
         if self._browser is None:
             return ToolResult(
@@ -432,6 +437,92 @@ class BrowserController:
             return ToolResult(
                 success=False,
                 tool_name="browser.switch_tab",
+                error=str(error),
+            )
+    def list_tabs(self) -> ToolResult:
+        if self._browser is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.list_tabs",
+                error="Browser is not open.",
+            )
+
+        try:
+            pages = self._page.context.pages
+
+            tabs = [
+                {
+                    "index": index,
+                    "url": page.url,
+                    "title": page.title(),
+                }
+                for index, page in enumerate(pages)
+            ]
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.list_tabs",
+                message=f"Found {len(tabs)} open tabs.",
+                data={"tabs": tabs},
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.list_tabs",
+                error=str(error),
+            )
+
+    def close_tab(self, index: int) -> ToolResult:
+        if self._context is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.close_tab",
+                error="Browser is not open.",
+            )
+
+        pages = self._context.pages
+
+        if index < 0 or index >= len(pages):
+            return ToolResult(
+                success=False,
+                tool_name="browser.close_tab",
+                error=f"Invalid tab index: {index}",
+            )
+
+        if len(pages) == 1:
+            return ToolResult(
+                success=False,
+                tool_name="browser.close_tab",
+                error="Cannot close the last browser tab.",
+            )
+
+        try:
+            page = pages[index]
+            page.close()
+
+            remaining_pages = self._context.pages
+            self._page = remaining_pages[
+                min(index, len(remaining_pages) - 1)
+            ]
+
+            return ToolResult(
+                success=True,
+                tool_name="browser.close_tab",
+                message=f"Closed tab {index}.",
+                data={
+                    "remaining_tabs": len(remaining_pages),
+                    "active_url": self._page.url,
+                    "active_title": self._page.title(),
+                },
+                verified=True,
+            )
+
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name="browser.close_tab",
                 error=str(error),
             )
 
@@ -683,3 +774,34 @@ class BrowserSwitchTabTool(Tool):
             )
 
         return self.controller.switch_tab(index)
+
+class BrowserListTabsTool(Tool):
+        name = "browser.list_tabs"
+        description = "List all open browser tabs."
+        risk_level = "safe"
+
+        def __init__(self, controller: BrowserController) -> None:
+            self.controller = controller
+
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            return self.controller.list_tabs()
+
+class BrowserCloseTabTool(Tool):
+    name = "browser.close_tab"
+    description = "Close an open browser tab."
+    risk_level = "controlled"
+
+    def __init__(self, controller: BrowserController) -> None:
+        self.controller = controller
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            index = int(arguments.get("index", -1))
+        except (TypeError, ValueError):
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Tab index must be an integer.",
+            )
+
+        return self.controller.close_tab(index)
