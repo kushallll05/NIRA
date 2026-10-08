@@ -11,7 +11,7 @@ from tools.result import ToolResult
 
 
 class FakeOpenTool(Tool):
-    name = "test.browser_open"
+    name = "browser.open"
 
     def execute(
         self,
@@ -26,7 +26,7 @@ class FakeOpenTool(Tool):
 
 
 class FakeSearchTool(Tool):
-    name = "test.browser_search"
+    name = "browser.search"
 
     def execute(
         self,

@@ -10,7 +10,7 @@ from tools.action import Action
 from cognition.tool_selector import ToolSelection
 
 class FakeBrowserOpenTool(Tool):
-    name = "test.browser_open"
+    name = "browser.open"
 
     def execute(
         self,
@@ -24,7 +24,7 @@ class FakeBrowserOpenTool(Tool):
 
 
 class FakeBrowserSearchTool(Tool):
-    name = "test.browser_search"
+    name = "browser.search"
 
     def execute(
         self,
@@ -60,7 +60,7 @@ def test_resolver_resolves_browser_open() -> None:
 
     assert result.success
     assert result.action is not None
-    assert result.action.tool_name == "test.browser_open"
+    assert result.action.tool_name == "browser.open"
     assert result.action is step.action
 
 
@@ -75,7 +75,7 @@ def test_resolver_resolves_browser_search() -> None:
 
     assert result.success
     assert result.action is not None
-    assert result.action.tool_name == "test.browser_search"
+    assert result.action.tool_name == "browser.search"
     assert result.action.arguments["query"] == "F1 highlights"
 
 
@@ -126,7 +126,7 @@ def test_action_resolver_uses_tool_selector():
             return ToolSelection(
                 success=True,
                 action=Action(
-                    tool_name="test.browser_open",
+                    tool_name="browser.open",
                     description=instruction,
                 ),
             )
@@ -143,7 +143,7 @@ def test_action_resolver_uses_tool_selector():
 
     assert result.success is True
     assert result.action is not None
-    assert result.action.tool_name == "test.browser_open"
+    assert result.action.tool_name == "browser.open"
     assert step.action is result.action    
 
 def test_action_resolver_uses_tool_selector() -> None:
@@ -152,7 +152,7 @@ def test_action_resolver_uses_tool_selector() -> None:
             return ToolSelection(
                 success=True,
                 action=Action(
-                    tool_name="test.browser_open",
+                    tool_name="browser.open",
                     description=instruction,
                 ),
             )
@@ -170,5 +170,5 @@ def test_action_resolver_uses_tool_selector() -> None:
 
     assert result.success
     assert result.action is not None
-    assert result.action.tool_name == "test.browser_open"
+    assert result.action.tool_name == "browser.open"
     assert result.action is step.action

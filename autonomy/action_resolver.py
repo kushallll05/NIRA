@@ -104,7 +104,7 @@ class ActionResolver:
 
         if lowered == "open the browser":
             return Action(
-                tool_name="test.browser_open",
+                tool_name="browser.open",
                 description=description,
             )
 
@@ -115,7 +115,7 @@ class ActionResolver:
                 return None
 
             return Action(
-                tool_name="test.browser_search",
+                tool_name="browser.search",
                 arguments={
                     "query": query,
                 },

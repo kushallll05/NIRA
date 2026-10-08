@@ -15,7 +15,7 @@ from tools.executor import ToolExecutor
 from tools.registry import ToolRegistry
 from tools.result import ToolResult
 class FakeBrowserOpenTool(Tool):
-    name = "test.browser_open"
+    name = "browser.open"
 
     def execute(
         self,
@@ -30,7 +30,7 @@ class FakeBrowserOpenTool(Tool):
 
 
 class FakeBrowserSearchTool(Tool):
-    name = "test.browser_search"
+    name = "browser.search"
 
     def execute(
         self,
