@@ -6,6 +6,8 @@ from autonomy.goals import GoalManager
 from autonomy.plan_executor import PlanExecutionResult, PlanExecutor
 from autonomy.planning import Plan, PlanningEngine
 from autonomy.recovery import RecoveryEngine, RecoveryResult
+from autonomy.observation import ObservationEngine, ObservationSnapshot
+from autonomy.decision import DecisionEngine, DecisionResult
 
 
 @dataclass
@@ -31,12 +33,18 @@ class NiraInternalLoop:
         plan_executor: PlanExecutor | None = None,
         evaluation_engine: EvaluationEngine | None = None,
         recovery_engine: RecoveryEngine | None = None,
+        observation_engine: ObservationEngine | None = None,
+        decision_engine: DecisionEngine | None = None,
     ) -> None:
         self.goals = goals
         self.planner = planner
         self.plan_executor = plan_executor
         self.evaluation_engine = evaluation_engine
         self.recovery_engine = recovery_engine
+        self.observation_engine = observation_engine or ObservationEngine()
+        self.decision_engine = decision_engine or DecisionEngine()
+        self.last_observation: ObservationSnapshot | None = None
+        self.last_decision: DecisionResult | None = None
         self.cycle_count = 0
 
     def run_cycle(self) -> InternalCycleResult:
@@ -99,17 +107,51 @@ class NiraInternalLoop:
             timestamp=datetime.now().astimezone(),
         )
 
+    
     def observe(self) -> bool:
+        self.last_observation = self.observation_engine.observe(
+            cycle_count=self.cycle_count,
+            goals=self.goals,
+        )
         return True
 
+
     def update_internal_state(self) -> bool:
-        return True
+        return self.last_observation is not None
+
 
     def check_pending_work(self) -> bool:
         return self.goals.has_pending_work()
 
+    
     def decide_action(self, work_available: bool) -> bool:
-        return work_available
+        if not work_available:
+            self.last_decision = DecisionResult(
+                action_needed=False,
+                reason="No pending work.",
+                confidence=1.0,
+            )
+            return False
+
+        if self.last_observation is None:
+            self.last_decision = DecisionResult(
+                action_needed=True,
+                reason="Pending work exists; observation unavailable.",
+                confidence=0.5,
+            )
+            return True
+
+        self.last_decision = self.decision_engine.decide(
+            self.last_observation
+        )
+
+        # Preserve the existing goal-driven pipeline.
+        # A pending goal remains actionable even if observation is incomplete.
+        return (
+            self.last_decision.action_needed
+            or self.goals.has_pending_work()
+        )
+
 
     def ensure_plan(self) -> tuple[Plan | None, bool]:
         goal = self.goals.get_next_pending_goal()
