@@ -9,6 +9,9 @@ from autonomy.recovery import RecoveryEngine, RecoveryResult
 from autonomy.observation import ObservationEngine, ObservationSnapshot
 from autonomy.decision import DecisionEngine, DecisionResult
 
+from core.events.bus import EventBus
+from core.events.event import NiraEvent
+
 
 @dataclass
 class InternalCycleResult:
@@ -35,6 +38,7 @@ class NiraInternalLoop:
         recovery_engine: RecoveryEngine | None = None,
         observation_engine: ObservationEngine | None = None,
         decision_engine: DecisionEngine | None = None,
+        events: EventBus | None = None,
     ) -> None:
         self.goals = goals
         self.planner = planner
@@ -46,6 +50,8 @@ class NiraInternalLoop:
         self.last_observation: ObservationSnapshot | None = None
         self.last_decision: DecisionResult | None = None
         self.cycle_count = 0
+        self.events = events
+        self.last_action_feedback: dict | None = None
 
     def run_cycle(self) -> InternalCycleResult:
         self.cycle_count += 1
@@ -71,7 +77,33 @@ class NiraInternalLoop:
         if plan is not None and self.plan_executor is not None:
             execution_started = True
 
-            execution_result = self.execute_plan(plan)
+        execution_result = self.execute_plan(plan)
+            
+        if execution_result is not None:
+            self.last_action_feedback = {
+                "success": bool(getattr(execution_result, "success", False)),
+                "goal_id": plan.goal_id,
+                "plan_status": plan.status,
+                "completed_steps": getattr(
+                    execution_result, "completed_steps", None
+                ),
+                "failed_step": (
+                    getattr(
+                        getattr(execution_result, "failed_step", None),
+                        "description",
+                        None,
+                    )
+                ),
+            }
+
+            if self.events is not None:
+                self.events.publish(
+                    NiraEvent(
+                        name="autonomy.execution_completed",
+                        data=self.last_action_feedback.copy(),
+                    )
+                )
+
 
             if (
                 execution_result is not None
@@ -108,12 +140,28 @@ class NiraInternalLoop:
         )
 
     
+    
     def observe(self) -> bool:
+        recent_events = []
+
+        if self.events is not None:
+            recent_events = [
+                {
+                    "name": event.name,
+                    "data": event.data,
+                    "timestamp": event.timestamp.isoformat(),
+                }
+                for event in self.events.history[-20:]
+            ]
+
         self.last_observation = self.observation_engine.observe(
             cycle_count=self.cycle_count,
             goals=self.goals,
+            recent_events=recent_events,
+            previous_action=self.last_action_feedback,
         )
         return True
+
 
 
     def update_internal_state(self) -> bool:

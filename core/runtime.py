@@ -1,3 +1,4 @@
+
 from threading import Event
 from time import monotonic
 
@@ -22,14 +23,17 @@ class NiraRuntime:
     """
 
     def __init__(
-    self,
-    events: EventBus,
-    tick_interval: float = 0.1,
-    planner: PlanningEngine | None = None,
-    plan_executor: PlanExecutor | None = None,
-    evaluation_engine: EvaluationEngine | None = None,
-    recovery_engine: RecoveryEngine | None = None,
-) -> None:
+        self,
+        events: EventBus,
+        tick_interval: float = 0.1,
+        planner: PlanningEngine | None = None,
+        plan_executor: PlanExecutor | None = None,
+        evaluation_engine: EvaluationEngine | None = None,
+        recovery_engine: RecoveryEngine | None = None,
+    ) -> None:
+        if tick_interval <= 0:
+            raise ValueError("tick_interval must be greater than zero.")
+
         self.events = events
         self.tick_interval = tick_interval
 
@@ -46,10 +50,11 @@ class NiraRuntime:
             plan_executor=self.plan_executor,
             evaluation_engine=self.evaluation_engine,
             recovery_engine=self.recovery_engine,
-)
+            events=self.events,
+        )
+
         self._stop_event = Event()
         self._running = False
-
         self._tick_count = 0
         self._started_at: float | None = None
 
@@ -60,6 +65,13 @@ class NiraRuntime:
     @property
     def tick_count(self) -> int:
         return self._tick_count
+
+    @property
+    def uptime(self) -> float:
+        if self._started_at is None:
+            return 0.0
+
+        return max(0.0, monotonic() - self._started_at)
 
     def start(self) -> None:
         """Start Nira's continuous internal loop."""
@@ -82,6 +94,7 @@ class NiraRuntime:
 
         finally:
             self._running = False
+            self._started_at = None
             print("Runtime: STOPPED")
 
     def _run_loop(self) -> None:
@@ -89,14 +102,14 @@ class NiraRuntime:
 
         while not self._stop_event.is_set():
             self._tick()
-            self._wait_for_next_tick()
+
+            if not self._stop_event.is_set():
+                self._wait_for_next_tick()
 
     def _tick(self) -> None:
         """
-        Execute one internal runtime cycle.
-
-        Pending events are processed first.
-        The runtime then announces that the cycle occurred.
+        Process queued events, publish a runtime tick,
+        and execute one internal autonomy cycle.
         """
 
         self._tick_count += 1
@@ -106,20 +119,16 @@ class NiraRuntime:
         self.events.publish(
             NiraEvent(
                 name=RUNTIME_TICK,
-                data={
-                    "tick": self._tick_count,
-                },
+                data={"tick": self._tick_count},
             )
         )
 
         self.internal_loop.run_cycle()
 
     def _wait_for_next_tick(self) -> None:
-        """Wait before starting the next cycle."""
+        """Wait interruptibly before the next cycle."""
 
-        self._stop_event.wait(
-            self.tick_interval
-        )
+        self._stop_event.wait(self.tick_interval)
 
     def stop(self) -> None:
         """Request the runtime to stop."""

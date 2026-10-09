@@ -3,6 +3,8 @@ from collections.abc import Callable
 
 from core.events.event import NiraEvent
 
+from collections import deque
+
 
 EventHandler = Callable[[NiraEvent], None]
 
@@ -11,6 +13,7 @@ class EventBus:
     def __init__(self) -> None:
         self._handlers: dict[str, list[EventHandler]] = {}
         self._pending_events: deque[NiraEvent] = deque()
+        self._history: deque[NiraEvent] = deque(maxlen=100)
 
     def subscribe(
         self,
@@ -20,11 +23,9 @@ class EventBus:
         self._handlers.setdefault(event_name, []).append(handler)
 
     def publish(self, event: NiraEvent) -> None:
-        """
-        Immediately deliver an event to its subscribers.
-        """
-        handlers = self._handlers.get(event.name, [])
+        self._history.append(event)
 
+        handlers = self._handlers.get(event.name, [])
         for handler in handlers:
             handler(event)
 
@@ -53,3 +54,6 @@ class EventBus:
     def pending_count(self) -> int:
         """Return the number of events waiting to be processed."""
         return len(self._pending_events)
+    @property
+    def history(self) -> tuple[NiraEvent, ...]:
+        return tuple(self._history)
