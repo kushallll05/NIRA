@@ -41,19 +41,29 @@ from tools.browser.browser import (
     BrowserCloseTabTool,
 )
 from cognition.tool_selector import ToolSelector
-from cognition.tool_selector import ToolSelector
+from core.state.persistence import StateStore
 class NiraCore:
     def __init__(
         self,
         model: LanguageModel | None = None,
     ) -> None:
         self.identity = NiraIdentity()
-        self.state = NiraState()
         self.events = EventBus()
+
+        self.state_store = StateStore()
+        self.state = NiraState()
+
+        saved_state = self.state_store.load()
+        if saved_state is not None:
+            self.state.restore(saved_state)
 
         self.state_manager = NiraStateManager(
             self.state,
             self.events,
+        )
+        self.events.subscribe(
+            "state.changed",
+            self._persist_state,
         )
 
         # AI model
@@ -181,6 +191,9 @@ class NiraCore:
             )
         )
 
+    def _persist_state(self, event: NiraEvent) -> None:
+        self.state_store.save(self.state.snapshot())
+
     def start(self) -> None:
         self.state.update_interaction()
 
@@ -201,7 +214,29 @@ class NiraCore:
         )
 
         self.runtime.stop()
+        self.state_store.save(self.state.snapshot())
 
         self.events.publish(
             NiraEvent(name=NIRA_STOPPED)
+        )
+
+
+    
+    def restore(self, snapshot: dict) -> None:
+        """Restore supported fields from a saved state snapshot."""
+        from datetime import datetime
+
+        self.current_task = snapshot.get("current_task")
+        self.current_focus = snapshot.get("current_focus")
+
+        # Never restore a transient listening/speaking state after a crash.
+        self.mode = "idle"
+        self.is_listening = False
+        self.is_speaking = False
+
+        last_interaction = snapshot.get("last_interaction")
+        self.last_interaction = (
+            datetime.fromisoformat(last_interaction)
+            if last_interaction
+            else None
         )

@@ -22,12 +22,14 @@ class EventBus:
     ) -> None:
         self._handlers.setdefault(event_name, []).append(handler)
 
+    
     def publish(self, event: NiraEvent) -> None:
         self._history.append(event)
 
-        handlers = self._handlers.get(event.name, [])
+        handlers = tuple(self._handlers.get(event.name, ()))
         for handler in handlers:
             handler(event)
+
 
     def enqueue(self, event: NiraEvent) -> None:
         """

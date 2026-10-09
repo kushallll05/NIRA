@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import datetime
 
 
 @dataclass
@@ -52,3 +53,37 @@ class NiraState:
     def stop_speaking(self) -> None:
         self.is_speaking = False
         self.mode = "idle"
+
+    
+    def restore(self, snapshot: dict) -> None:
+        """Restore persisted state without resuming transient activity."""
+        if not isinstance(snapshot, dict):
+            raise TypeError("snapshot must be a dictionary")
+
+        current_task = snapshot.get("current_task")
+        self.current_task = (
+            current_task if isinstance(current_task, str) else None
+        )
+
+        current_focus = snapshot.get("current_focus")
+        self.current_focus = (
+            current_focus if isinstance(current_focus, str) else None
+        )
+
+        last_interaction = snapshot.get("last_interaction")
+        if isinstance(last_interaction, str):
+            try:
+                self.last_interaction = datetime.fromisoformat(
+                    last_interaction
+                )
+            except ValueError:
+                self.last_interaction = None
+        elif isinstance(last_interaction, datetime):
+            self.last_interaction = last_interaction
+        else:
+            self.last_interaction = None
+
+        # Never resume transient activity from a saved snapshot.
+        self.mode = "idle"
+        self.is_listening = False
+        self.is_speaking = False
