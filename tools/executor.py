@@ -4,7 +4,7 @@ from tools.action import Action
 from tools.registry import ToolRegistry
 from tools.result import ToolResult
 
-from security.authorization import AuthorizationEngine
+from security.authorization.authorization import AuthorizationEngine
 
 
 class ToolExecutor:
@@ -18,7 +18,11 @@ class ToolExecutor:
         authorization: AuthorizationEngine | None = None,
     ) -> None:
         self.registry = registry
-        self.authorization = authorization or AuthorizationEngine()
+        self.authorization = (
+            authorization
+            if authorization is not None
+            else AuthorizationEngine.from_file()
+        )
 
     def execute(
         self,
@@ -47,6 +51,13 @@ class ToolExecutor:
                 success=False,
                 tool_name=tool_name,
                 error=decision.reason,
+                data={
+                    "authorization_status": (
+                        "require_approval"
+                        if decision.requires_confirmation
+                        else "denied"
+                    ),
+                },
             )
 
         try:

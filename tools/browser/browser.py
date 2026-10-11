@@ -96,6 +96,7 @@ class BrowserController:
                 error=str(error),
         )
 
+    
     def click(self, selector: str) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -112,8 +113,16 @@ class BrowserController:
             )
 
         try:
-            self._page.locator(selector).first.click(
-                timeout=10000
+            locator = self._page.locator(selector).first
+
+            locator.wait_for(
+                state="visible",
+                timeout=10000,
+            )
+
+            locator.click(
+                timeout=10000,
+                no_wait_after=True,
             )
 
             return ToolResult(
@@ -133,6 +142,7 @@ class BrowserController:
                 tool_name="browser.click",
                 error=str(error),
             )
+
         
     def type_text(self, selector: str, text: str) -> ToolResult:
         if self._page is None:

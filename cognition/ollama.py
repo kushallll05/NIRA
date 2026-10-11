@@ -1,12 +1,11 @@
+
 import requests
 
 from cognition.model import LanguageModel
 
 
 class OllamaModel(LanguageModel):
-    """
-    Ollama-backed implementation of Nira's language model.
-    """
+    """Ollama-backed implementation of Nira's language model."""
 
     def __init__(
         self,
@@ -32,14 +31,30 @@ class OllamaModel(LanguageModel):
         if system_prompt is not None:
             payload["system"] = system_prompt
 
-        response = requests.post(
-            f"{self.base_url}/api/generate",
-            json=payload,
-            timeout=self.timeout,
-        )
+        try:
+            response = requests.post(
+                f"{self.base_url}/api/generate",
+                json=payload,
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+            data = response.json()
 
-        response.raise_for_status()
+        except requests.RequestException as exc:
+            raise RuntimeError(
+                f"Ollama request failed: {exc}"
+            ) from exc
 
-        data = response.json()
+        except ValueError as exc:
+            raise RuntimeError(
+                "Ollama returned invalid JSON."
+            ) from exc
 
-        return data["response"]
+        result = data.get("response")
+
+        if not isinstance(result, str):
+            raise RuntimeError(
+                "Ollama response did not contain a valid 'response' field."
+            )
+
+        return result

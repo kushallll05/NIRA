@@ -42,6 +42,11 @@ from tools.browser.browser import (
 )
 from cognition.tool_selector import ToolSelector
 from core.state.persistence import StateStore
+
+import os
+
+from cognition.model_manager import ModelManager
+from cognition.openai_model import OpenAIModel
 class NiraCore:
     def __init__(
         self,
@@ -66,8 +71,30 @@ class NiraCore:
             self._persist_state,
         )
 
-        # AI model
-        self.model = model or OllamaModel()
+        # AI model configuration
+        if model is not None:
+            # Preserve dependency injection for tests and custom models.
+            self.model = model
+        else:
+            mode = os.getenv("NIRA_MODEL_MODE", "local").strip().lower()
+            fallback_enabled = (
+                os.getenv("NIRA_MODEL_FALLBACK", "true").strip().lower()
+                in {"1", "true", "yes", "on"}
+            )
+
+            local_model = OllamaModel()
+
+            external_model = None
+            if os.getenv("OPENAI_API_KEY"):
+                external_model = OpenAIModel()
+
+            self.model = ModelManager(
+                local_model=local_model,
+                external_model=external_model,
+                mode=mode,
+                fallback_enabled=fallback_enabled,
+            )
+
 
         # Planning
         self.planner = PlanningEngine(
@@ -218,25 +245,4 @@ class NiraCore:
 
         self.events.publish(
             NiraEvent(name=NIRA_STOPPED)
-        )
-
-
-    
-    def restore(self, snapshot: dict) -> None:
-        """Restore supported fields from a saved state snapshot."""
-        from datetime import datetime
-
-        self.current_task = snapshot.get("current_task")
-        self.current_focus = snapshot.get("current_focus")
-
-        # Never restore a transient listening/speaking state after a crash.
-        self.mode = "idle"
-        self.is_listening = False
-        self.is_speaking = False
-
-        last_interaction = snapshot.get("last_interaction")
-        self.last_interaction = (
-            datetime.fromisoformat(last_interaction)
-            if last_interaction
-            else None
         )

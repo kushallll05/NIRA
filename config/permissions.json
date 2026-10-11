@@ -1,0 +1,26 @@
+
+{
+  "risk_policies": {
+    "safe": "allow",
+    "controlled": "allow",
+    "sensitive": "require_confirmation",
+    "critical": "deny",
+    "forbidden": "deny"
+  },
+  "tool_policies": {
+    "browser.read_page": "allow",
+    "browser.open": "allow",
+    "browser.navigate": "allow",
+    "browser.search": "allow",
+    "browser.click": "allow",
+    "browser.type": "allow",
+    "browser.press_key": "allow",
+    "browser.scroll": "allow",
+    "browser.back": "allow",
+    "browser.forward": "allow",
+    "browser.new_tab": "allow",
+    "browser.switch_tab": "allow",
+    "browser.list_tabs": "allow",
+    "browser.close_tab": "allow"
+  }
+}
