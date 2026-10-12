@@ -246,3 +246,30 @@ class NiraCore:
         self.events.publish(
             NiraEvent(name=NIRA_STOPPED)
         )
+    
+    def get_pending_approvals(self):
+        """Return approval requests awaiting a user decision."""
+        from security.authorization.approval import ApprovalStatus
+
+        requests = self.tool_executor.approval_manager._requests
+
+        return [
+            self.tool_executor.approval_manager.get(request_id)
+            for request_id, request in requests.items()
+            if request.status == ApprovalStatus.PENDING
+        ]
+
+    def approve_action(self, request_id: str):
+        """Approve a pending action and execute its stored arguments."""
+        self.tool_executor.approval_manager.decide(
+            request_id,
+            approved=True,
+        )
+        return self.tool_executor.execute_approved(request_id)
+
+    def reject_action(self, request_id: str):
+        """Reject a pending action without executing it."""
+        return self.tool_executor.approval_manager.decide(
+            request_id,
+            approved=False,
+        )

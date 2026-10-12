@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -22,6 +23,10 @@ class Action:
     def mark_running(self) -> None:
         """Mark the action as currently executing."""
         self.status = "running"
+
+    def mark_waiting_for_approval(self) -> None:
+        """Mark the action as awaiting explicit user approval."""
+        self.status = "waiting_for_approval"
 
     def mark_completed(self) -> None:
         """Mark the action as successfully completed."""
