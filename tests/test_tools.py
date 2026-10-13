@@ -222,3 +222,21 @@ def test_tool_executor_allows_safe_tool() -> None:
 
     assert result.success is True
     assert result.verified is True
+
+
+def test_tool_executor_blocks_forbidden_tool() -> None:
+    registry = ToolRegistry()
+
+    tool = FakeTool()
+    tool.name = "test.forbidden"
+    tool.risk_level = "forbidden"
+
+    registry.register(tool)
+
+    executor = ToolExecutor(registry)
+
+    result = executor.execute("test.forbidden")
+
+    assert result.success is False
+    assert result.tool_name == "test.forbidden"
+    assert result.data.get("authorization_status") == "denied"

@@ -47,10 +47,18 @@ import os
 
 from cognition.model_manager import ModelManager
 from cognition.openai_model import OpenAIModel
+from cognition.engine import CognitiveEngine
+from conversation.manager import ConversationManager
+from memory.manager import MemoryManager
+from memory.store import MemoryStore
+from memory.formation import MemoryFormation
+
+
 class NiraCore:
     def __init__(
         self,
         model: LanguageModel | None = None,
+        memory_store: MemoryStore | None = None,
     ) -> None:
         self.identity = NiraIdentity()
         self.events = EventBus()
@@ -95,6 +103,17 @@ class NiraCore:
                 fallback_enabled=fallback_enabled,
             )
 
+        # Memory and Conversation
+        self.memory_store = memory_store or MemoryStore()
+        self.memory = MemoryManager(store=self.memory_store)
+        self.memory_formation = MemoryFormation(memory=self.memory)
+        self.conversation = ConversationManager()
+        self.cognitive_engine = CognitiveEngine(
+            model=self.model,
+            conversation=self.conversation,
+            memory=self.memory,
+            memory_formation=self.memory_formation,
+        )
 
         # Planning
         self.planner = PlanningEngine(
@@ -175,6 +194,11 @@ class NiraCore:
                 controller=self.browser_controller,
             )
         )
+        self.tool_registry.register(
+            BrowserReadPageTool(
+                controller=self.browser_controller,
+            )
+        )
 
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
@@ -202,7 +226,7 @@ class NiraCore:
         self.evaluation_engine = EvaluationEngine()
         self.recovery_engine = RecoveryEngine(
             planner=self.planner,
- )
+        )
 
         # Runtime
         self.runtime = NiraRuntime(
@@ -211,11 +235,6 @@ class NiraCore:
             plan_executor=self.plan_executor,
             evaluation_engine=self.evaluation_engine,
             recovery_engine=self.recovery_engine,
-    )
-        self.tool_registry.register(
-            BrowserReadPageTool(
-                controller=self.browser_controller,
-            )
         )
 
     def _persist_state(self, event: NiraEvent) -> None:
@@ -272,4 +291,85 @@ class NiraCore:
         return self.tool_executor.approval_manager.decide(
             request_id,
             approved=False,
+        )
+
+    def chat(self, user_input: str) -> str:
+        """
+        Hold a conversation with Nira.
+
+        Full pipeline per message:
+        1. Classify intent (conversation vs action request).
+        2. Publish user message event on the EventBus.
+        3. If action intent detected, create an autonomous Goal so the
+           internal_loop can build a plan and execute real-world tools.
+        4. Generate the text response via the CognitiveEngine.
+        5. Publish assistant message event (including which goal was created).
+        6. Return the text response.
+        """
+        self.state.update_interaction()
+
+        # 1. Classify intent BEFORE generating the response so we can
+        #    include goal info in the event payload.
+        intent = self.cognitive_engine.understand_intent(user_input)
+
+        self.events.publish(
+            NiraEvent(
+                name="conversation.user_message",
+                data={
+                    "content": user_input,
+                    "intent": intent.name,
+                    "requires_action": intent.requires_action,
+                },
+            )
+        )
+
+        # 2. If the user wants Nira to DO something, create an autonomous
+        #    goal BEFORE the LLM generates its reply.  The internal_loop
+        #    will pick this goal up on its next tick and begin planning.
+        created_goal = None
+        if intent.requires_action:
+            created_goal = self.add_goal(
+                title=intent.goal_title,
+                description=user_input,
+                priority=7,
+            )
+            self.events.publish(
+                NiraEvent(
+                    name="autonomy.goal_created_from_chat",
+                    data={
+                        "goal_id": created_goal.goal_id,
+                        "goal_title": created_goal.title,
+                        "action_type": intent.action_type,
+                        "target": intent.extracted_target,
+                    },
+                )
+            )
+
+        # 3. Generate the conversational response.
+        response = self.cognitive_engine.respond(user_input)
+
+        self.events.publish(
+            NiraEvent(
+                name="conversation.assistant_message",
+                data={
+                    "content": response,
+                    "goal_id": (
+                        created_goal.goal_id if created_goal else None
+                    ),
+                },
+            )
+        )
+        return response
+
+    def add_goal(
+        self,
+        title: str,
+        description: str = "",
+        priority: int = 5,
+    ):
+        """Add an autonomous goal to Nira's runtime."""
+        return self.runtime.goals.add_goal(
+            title=title,
+            description=description,
+            priority=priority,
         )

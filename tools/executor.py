@@ -93,7 +93,7 @@ class ToolExecutor:
         if not decision.allowed and not decision.requires_confirmation:
             return ToolResult(
                 success=False,
-                tool_name=request.tool_name,
+                tool_name=tool_name,
                 error=decision.reason,
                 data={"authorization_status": "denied"},
             )
