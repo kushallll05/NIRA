@@ -348,6 +348,9 @@ class BrowserController:
 
         try:
             text = self._page.locator("body").inner_text()
+            from guardian.boundary.trust import TrustBoundary
+            tb = TrustBoundary()
+            tagged = tb.tag_untrusted(text, source="webpage")
 
             return ToolResult(
                 success=True,
@@ -357,9 +360,14 @@ class BrowserController:
                     "url": self._page.url,
                     "title": self._page.title(),
                     "text": text,
+                    "is_untrusted": True,
+                    "injection_detected": tagged["injection_detected"],
+                    "injection_details": tagged["injection_details"],
+                    "safe_prompt_content": tb.sanitize_for_prompt(text, source=self._page.url),
                 },
                 verified=True,
             )
+
 
         except Exception as error:
             return ToolResult(

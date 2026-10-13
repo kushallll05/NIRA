@@ -44,6 +44,7 @@ from cognition.tool_selector import ToolSelector
 from core.state.persistence import StateStore
 
 import os
+from pathlib import Path
 
 from cognition.model_manager import ModelManager
 from cognition.openai_model import OpenAIModel
@@ -52,6 +53,7 @@ from conversation.manager import ConversationManager
 from memory.manager import MemoryManager
 from memory.store import MemoryStore
 from memory.formation import MemoryFormation
+from guardian.watchdog import NiraGuardian
 
 
 class NiraCore:
@@ -237,6 +239,17 @@ class NiraCore:
             recovery_engine=self.recovery_engine,
         )
 
+        self.guardian = NiraGuardian(
+            runtime=self.runtime,
+            events=self.events,
+        )
+        perm_file = Path("config/permissions.json")
+        if perm_file.is_file():
+            self.guardian.checker.register_baseline(perm_file)
+        self.tool_executor.emergency_stop_check = lambda: self.guardian.emergency_stop_triggered
+        self.tool_executor.events = self.events
+
+
     def _persist_state(self, event: NiraEvent) -> None:
         self.state_store.save(self.state.snapshot())
 
@@ -252,6 +265,9 @@ class NiraCore:
             )
         )
 
+        # Guardian must start before the runtime so it is already
+        # subscribed to RUNTIME_TICK events when ticks begin arriving.
+        self.guardian.start()
         self.runtime.start()
 
     def stop(self) -> None:
@@ -259,14 +275,45 @@ class NiraCore:
             NiraEvent(name=NIRA_STOPPING)
         )
 
+        # Stop Guardian first so it does not fire an emergency stop
+        # during a normal, intentional shutdown.
+        self.guardian.stop()
         self.runtime.stop()
         self.state_store.save(self.state.snapshot())
 
         self.events.publish(
             NiraEvent(name=NIRA_STOPPED)
         )
-    
+
+    def emergency_stop(self, reason: str = "Manual emergency stop.") -> None:
+        self.guardian.emergency_stop(reason)
+        self.tool_executor.approval_manager.cancel_all_pending()
+
+    def guardian_status(self) -> dict:
+        """
+        Return a snapshot of the Guardian's current health status.
+
+        Useful for the UI status bar and health dashboards.
+        """
+        return {
+            "is_healthy": self.guardian.is_healthy,
+            "emergency_stop_triggered": self.guardian.emergency_stop_triggered,
+            "stop_reason": self.guardian.stop_reason,
+            "seconds_since_heartbeat": (
+                self.guardian._monitor.seconds_since_heartbeat
+            ),
+        }
+
+    @property
+    def ui_bridge(self):
+        from ui.guardian_bridge import GuardianUIBridge
+        return GuardianUIBridge(self)
+
+    def get_security_dashboard(self) -> dict:
+        return self.ui_bridge.get_security_dashboard()
+
     def get_pending_approvals(self):
+
         """Return approval requests awaiting a user decision."""
         from security.authorization.approval import ApprovalStatus
 

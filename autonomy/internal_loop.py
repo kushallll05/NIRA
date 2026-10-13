@@ -76,8 +76,7 @@ class NiraInternalLoop:
 
         if plan is not None and self.plan_executor is not None:
             execution_started = True
-
-        execution_result = self.execute_plan(plan)
+            execution_result = self.execute_plan(plan)
             
         if execution_result is not None:
             self.last_action_feedback = {
@@ -221,8 +220,9 @@ class NiraInternalLoop:
         self,
         plan: Plan,
     ) -> PlanExecutionResult | None:
-        if self.plan_executor is None:
+        if self.plan_executor is None or plan is None:
             return None
+
 
         return self.plan_executor.execute(plan)
 

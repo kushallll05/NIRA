@@ -1,24 +1,34 @@
+from typing import Any, Callable
 
-from typing import Any
-
-from tools.action import Action
-from tools.registry import ToolRegistry
-from tools.result import ToolResult
-
-from security.authorization.authorization import AuthorizationEngine
+from core.events.event import NiraEvent
+from core.events.types import (
+    SECURITY_APPROVAL_REQUESTED,
+    SECURITY_AUTHORIZED,
+    SECURITY_DENIED,
+    SECURITY_EMERGENCY_BLOCKED,
+)
+from guardian.audit.logger import AuditLogger
 from security.authorization.approval import (
     ApprovalManager,
     ApprovalStatus,
 )
+from security.authorization.authorization import AuthorizationEngine
+from tools.action import Action
+from tools.registry import ToolRegistry
+from tools.result import ToolResult
+
 
 class ToolExecutor:
-    """Executes tools through authorization and approval checks."""
+    """Executes tools through authorization, emergency stop, and approval checks."""
 
     def __init__(
         self,
         registry: ToolRegistry,
         authorization: AuthorizationEngine | None = None,
         approval_manager: ApprovalManager | None = None,
+        emergency_stop_check: Callable[[], bool] | None = None,
+        audit_logger: AuditLogger | None = None,
+        events: Any | None = None,
     ) -> None:
         self.registry = registry
         self.authorization = (
@@ -31,7 +41,17 @@ class ToolExecutor:
             if approval_manager is not None
             else ApprovalManager()
         )
+        self.emergency_stop_check = emergency_stop_check
+        self.audit_logger = audit_logger or AuditLogger()
+        self.events = events
         self._pending_actions: dict[str, Action] = {}
+
+    def is_emergency_stopped(self) -> bool:
+        return bool(self.emergency_stop_check and self.emergency_stop_check())
+
+    def _emit(self, event_name: str, data: dict[str, Any]) -> None:
+        if self.events is not None:
+            self.events.publish(NiraEvent(name=event_name, data=data))
 
     def _run_tool(
         self,
@@ -48,13 +68,26 @@ class ToolExecutor:
             )
 
         try:
-            return tool.execute(arguments)
+            result = tool.execute(arguments)
         except Exception as error:
-            return ToolResult(
+            result = ToolResult(
                 success=False,
                 tool_name=tool_name,
                 error=str(error),
             )
+
+        self.audit_logger.log(
+            event_type="tool.executed",
+            component="ToolExecutor",
+            risk_level=getattr(tool, "risk_level", "unknown"),
+            data={
+                "tool_name": tool_name,
+                "arguments": arguments,
+                "success": result.success,
+                "error": result.error,
+            },
+        )
+        return result
 
     def execute(
         self,
@@ -62,8 +95,23 @@ class ToolExecutor:
         arguments: dict[str, Any] | None = None,
     ) -> ToolResult:
         arguments = arguments or {}
-        tool = self.registry.get(tool_name)
 
+        if self.is_emergency_stopped():
+            self.audit_logger.log(
+                event_type=SECURITY_EMERGENCY_BLOCKED,
+                component="ToolExecutor",
+                risk_level="critical",
+                data={"tool_name": tool_name, "arguments": arguments},
+            )
+            self._emit(SECURITY_EMERGENCY_BLOCKED, {"tool_name": tool_name})
+            return ToolResult(
+                success=False,
+                tool_name=tool_name,
+                error="Execution blocked: emergency stop is active.",
+                data={"authorization_status": "emergency_stop_blocked"},
+            )
+
+        tool = self.registry.get(tool_name)
         if tool is None:
             return ToolResult(
                 success=False,
@@ -79,6 +127,20 @@ class ToolExecutor:
                 arguments=arguments,
                 reason=decision.reason,
             )
+            self.audit_logger.log(
+                event_type=SECURITY_APPROVAL_REQUESTED,
+                component="ToolExecutor",
+                risk_level=getattr(tool, "risk_level", "sensitive"),
+                data={
+                    "tool_name": tool_name,
+                    "request_id": request.request_id,
+                    "arguments": arguments,
+                },
+            )
+            self._emit(
+                SECURITY_APPROVAL_REQUESTED,
+                {"tool_name": tool_name, "request_id": request.request_id},
+            )
             return ToolResult(
                 success=False,
                 tool_name=tool_name,
@@ -90,7 +152,18 @@ class ToolExecutor:
                 },
             )
 
-        if not decision.allowed and not decision.requires_confirmation:
+        if not decision.allowed:
+            self.audit_logger.log(
+                event_type=SECURITY_DENIED,
+                component="ToolExecutor",
+                risk_level=getattr(tool, "risk_level", "unknown"),
+                data={
+                    "tool_name": tool_name,
+                    "reason": decision.reason,
+                    "arguments": arguments,
+                },
+            )
+            self._emit(SECURITY_DENIED, {"tool_name": tool_name, "reason": decision.reason})
             return ToolResult(
                 success=False,
                 tool_name=tool_name,
@@ -98,12 +171,32 @@ class ToolExecutor:
                 data={"authorization_status": "denied"},
             )
 
+        self.audit_logger.log(
+            event_type=SECURITY_AUTHORIZED,
+            component="ToolExecutor",
+            risk_level=getattr(tool, "risk_level", "safe"),
+            data={"tool_name": tool_name, "arguments": arguments},
+        )
+        self._emit(SECURITY_AUTHORIZED, {"tool_name": tool_name})
         return self._run_tool(tool_name, arguments)
 
     def execute_approved(self, request_id: str) -> ToolResult:
-        """Execute only an explicitly approved, still-authorized request."""
-        request = self.approval_manager.get(request_id)
+        if self.is_emergency_stopped():
+            self.audit_logger.log(
+                event_type=SECURITY_EMERGENCY_BLOCKED,
+                component="ToolExecutor",
+                risk_level="critical",
+                data={"request_id": request_id},
+            )
+            self._emit(SECURITY_EMERGENCY_BLOCKED, {"request_id": request_id})
+            return ToolResult(
+                success=False,
+                tool_name="approval",
+                error="Execution blocked: emergency stop is active.",
+                data={"authorization_status": "emergency_stop_blocked"},
+            )
 
+        request = self.approval_manager.get(request_id)
         if request is None:
             return ToolResult(
                 success=False,
@@ -120,7 +213,6 @@ class ToolExecutor:
             )
 
         tool = self.registry.get(request.tool_name)
-
         if tool is None:
             return ToolResult(
                 success=False,
@@ -128,10 +220,7 @@ class ToolExecutor:
                 error=f"Unknown tool: {request.tool_name}",
             )
 
-        
-        # Recheck current policy before executing an approved request.
         decision = self.authorization.authorize(tool)
-
         if not decision.allowed and not decision.requires_confirmation:
             return ToolResult(
                 success=False,
@@ -140,16 +229,10 @@ class ToolExecutor:
                 data={"authorization_status": "denied"},
             )
 
-        result = self._run_tool(
-            request.tool_name,
-            request.arguments,
-        )
+        result = self._run_tool(request.tool_name, request.arguments)
 
-        
-        
         if result.success:
             self.approval_manager.mark_executed(request_id)
-
             action = self._pending_actions.pop(request_id, None)
             if action is not None:
                 action.mark_completed()
@@ -160,10 +243,6 @@ class ToolExecutor:
 
         return result
 
-
-
-    
-    
     def execute_action(self, action: Action) -> ToolResult:
         action.mark_running()
 
@@ -177,11 +256,9 @@ class ToolExecutor:
 
         if authorization_status == "require_approval":
             action.mark_waiting_for_approval()
-
             request_id = data.get("approval_request_id")
             if request_id:
                 self._pending_actions[request_id] = action
-
         elif result.success:
             action.mark_completed()
         else:
@@ -189,6 +266,3 @@ class ToolExecutor:
 
         return result
 
-
-    
-    

@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NIRA GUARDIAN // Autonomous Holographic Command Environment</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="spatial-root">
+    <!-- Deep Obsidian Holographic Field -->
+    <canvas id="ambient-canvas" class="ambient-canvas"></canvas>
+    <div class="hologram-depth-layer"></div>
+    <div class="radial-vignette"></div>
+
+    <!-- Top Aerospace HUD Strip (Minimal, Floating) -->
+    <header class="hud-top-ribbon">
+        <div class="hud-brand-cluster">
+            <span class="hud-emblem">⬢</span>
+            <span class="hud-brand-text">NIRA GUARDIAN<span class="hud-brand-dim">//2.0</span></span>
+            <span class="hud-sec-grade font-mono">ENFORCEMENT: ACTIVE</span>
+        </div>
+
+        <div class="hud-telemetry-cluster font-mono">
+            <div class="tele-tag">
+                <span class="tag-label">CORE_STATE:</span>
+                <span class="tag-val text-cyan" id="hud-mode-val">IDLE</span>
+            </div>
+            <div class="tele-sep">/</div>
+            <div class="tele-tag">
+                <span class="tag-label">UPTIME:</span>
+                <span class="tag-val" id="hud-uptime-val">00:00:00</span>
+            </div>
+            <div class="tele-sep">/</div>
+            <div class="tele-tag">
+                <span class="tag-label">TICKS:</span>
+                <span class="tag-val text-teal" id="hud-ticks-val">0</span>
+            </div>
+            <div class="tele-sep">/</div>
+            <div class="tele-tag">
+                <span class="tag-label">INTEGRITY:</span>
+                <span class="tag-val text-green" id="hud-integrity-val">VERIFIED</span>
+            </div>
+        </div>
+
+        <div class="hud-actions-cluster">
+            <button id="btn-tactical-sync" class="hud-btn-ghost font-mono" title="Resynchronize State">
+                <span class="btn-icon">↻</span> SYNC
+            </button>
+            <button id="btn-tactical-killswitch" class="hud-btn-killswitch font-mono" title="Pull Emergency Stop Cord">
+                <span class="killswitch-pulse"></span>
+                <span>DISARM // STOP</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Spatial Hologram Environment -->
+    <main class="spatial-viewport" id="spatial-viewport">
+
+        <!-- VIEW 0: MAIN COMMAND ENVIRONMENT (Central Core + Spatial Floating Telemetry) -->
+        <div id="spatial-main-environment" class="spatial-console-view active">
+            <!-- Center Stage Holographic Nira Core -->
+            <div class="nira-core-spatial-wrapper" id="nira-core-wrapper">
+                <!-- SVG Vector Telemetry Laser Lines -->
+                <svg class="spatial-connector-lines" viewBox="0 0 1200 800" preserveAspectRatio="none">
+                    <line x1="280" y1="220" x2="480" y2="340" class="connector-line" />
+                    <line x1="920" y1="220" x2="720" y2="340" class="connector-line" />
+                    <line x1="260" y1="520" x2="460" y2="440" class="connector-line" />
+                    <line x1="940" y1="520" x2="740" y2="440" class="connector-line" />
+                </svg>
+
+                <!-- Layered Holographic AI Intelligence Core (SVG + Canvas) -->
+                <div class="core-hologram-stage" id="core-hologram-stage">
+                    <svg class="hologram-core-svg" viewBox="0 0 500 500">
+                        <!-- Radar Scan Ring & Technical Ticks -->
+                        <circle cx="250" cy="250" r="230" class="core-ring ring-faint" stroke-dasharray="2, 8"/>
+                        <circle cx="250" cy="250" r="200" class="core-ring ring-faint"/>
+                        <circle cx="250" cy="250" r="160" class="core-ring ring-secondary" stroke-dasharray="6, 12"/>
+                        <circle cx="250" cy="250" r="110" class="core-ring ring-faint"/>
+
+                        <!-- Degree Indicators -->
+                        <text x="250" y="32" class="tick-label">000°</text>
+                        <text x="472" y="254" class="tick-label">090°</text>
+                        <text x="250" y="478" class="tick-label">180°</text>
+                        <text x="28" y="254" class="tick-label">270°</text>
+
+                        <!-- Outer Trajectory Arcs (Clockwise Rotation) -->
+                        <circle cx="250" cy="250" r="215" class="core-orbit orbit-outer" stroke="url(#hologramTeal)" stroke-width="1.8" stroke-dasharray="160 40 80 50 110 90"/>
+
+                        <!-- Middle Technical Caliper Ring (Counter-Clockwise) -->
+                        <circle cx="250" cy="250" r="175" class="core-orbit orbit-middle" stroke="url(#hologramCyan)" stroke-width="2.2" stroke-dasharray="90 80 40 120 70 60"/>
+
+                        <!-- Inner Violet Energy Arc (Clockwise) -->
+                        <circle cx="250" cy="250" r="135" class="core-orbit orbit-inner" stroke="url(#hologramViolet)" stroke-width="1.6" stroke-dasharray="110 30 50 140"/>
+
+                        <!-- Geometric Resonance Shield (Hex Matrix) -->
+                        <polygon points="250,170 319,210 319,290 250,330 181,290 181,210" class="core-hex-matrix" stroke="var(--cyan)" stroke-width="1.6" fill="rgba(0,240,255,0.04)"/>
+                        <polygon points="250,185 306,218 306,282 250,315 194,282 194,218" class="core-hex-matrix-inner" stroke="var(--teal)" stroke-width="1.2" stroke-dasharray="8,6"/>
+
+                        <!-- Central Volumetric Nucleus -->
+                        <circle cx="250" cy="250" r="54" class="core-nucleus-glow" fill="url(#coreGlowGrad)"/>
+                        <circle cx="250" cy="250" r="32" class="core-nucleus-orb" fill="var(--cyan)"/>
+                        <circle cx="250" cy="250" r="16" class="core-nucleus-seed" fill="#ffffff"/>
+
+                        <!-- Linear & Radial Hologram Gradients -->
+                        <defs>
+                            <linearGradient id="hologramCyan" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#00f0ff" stop-opacity="1"/>
+                                <stop offset="70%" stop-color="#0dd3ba" stop-opacity="0.3"/>
+                                <stop offset="100%" stop-color="#00f0ff" stop-opacity="0.9"/>
+                            </linearGradient>
+                            <linearGradient id="hologramTeal" x1="0%" y1="100%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="#0dd3ba" stop-opacity="0.9"/>
+                                <stop offset="50%" stop-color="#00f0ff" stop-opacity="0.2"/>
+                                <stop offset="100%" stop-color="#0dd3ba" stop-opacity="0.8"/>
+                            </linearGradient>
+                            <linearGradient id="hologramViolet" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#a855f7" stop-opacity="0.85"/>
+                                <stop offset="100%" stop-color="#00f0ff" stop-opacity="0.15"/>
+                            </linearGradient>
+                            <radialGradient id="coreGlowGrad" cx="50%" cy="50%" r="50%">
+                                <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+                                <stop offset="35%" stop-color="#00f0ff" stop-opacity="0.8"/>
+                                <stop offset="75%" stop-color="#0dd3ba" stop-opacity="0.25"/>
+                                <stop offset="100%" stop-color="transparent" stop-opacity="0"/>
+                            </radialGradient>
+                        </defs>
+                    </svg>
+
+                    <!-- Real-time Holographic Center State Tag -->
+                    <div class="core-intel-anchor">
+                        <div class="core-intel-state" id="core-status-title">AI ONLINE</div>
+                        <div class="core-intel-freq font-mono" id="core-status-subtitle">NEURAL BUS 100% NOMINAL</div>
+                    </div>
+                </div>
+
+                <!-- Floating Spatial Readouts (Connected by Laser Lines) -->
+                <!-- Spatial Node 1: Top-Left Health & Pulse Telemetry -->
+                <div class="spatial-readout readout-top-left font-mono">
+                    <div class="readout-header">
+                        <span class="readout-code">01//HEALTH_PULSE</span>
+                        <span class="readout-pip pip-green"></span>
+                    </div>
+                    <div class="readout-body">
+                        <div class="r-row"><span class="r-lbl">STATUS:</span><span class="r-val text-green" id="r-health-status">OPTIMAL</span></div>
+                        <div class="r-row"><span class="r-lbl">HEARTBEAT:</span><span class="r-val" id="r-heartbeat-gap">0.0s</span></div>
+                        <div class="r-row"><span class="r-lbl">RUNTIME_LOOP:</span><span class="r-val text-cyan" id="r-runtime-state">ACTIVE</span></div>
+                    </div>
+                </div>
+
+                <!-- Spatial Node 2: Top-Right Defense Boundary -->
+                <div class="spatial-readout readout-top-right font-mono">
+                    <div class="readout-header">
+                        <span class="readout-code">02//DEFENSE_MATRIX</span>
+                        <span class="readout-pip pip-cyan"></span>
+                    </div>
+                    <div class="readout-body">
+                        <div class="r-row"><span class="r-lbl">AUTHORIZATION:</span><span class="r-val text-cyan">ENFORCED</span></div>
+                        <div class="r-row"><span class="r-lbl">INJECTION_GUARD:</span><span class="r-val text-teal">ISOLATED</span></div>
+                        <div class="r-row"><span class="r-lbl">POLICY_TIER:</span><span class="r-val text-violet">STRICT_DENY</span></div>
+                    </div>
+                </div>
+
+                <!-- Spatial Node 3: Mid-Left Tactical Interventions (Approvals) -->
+                <div class="spatial-readout readout-mid-left font-mono" id="readout-approvals-box">
+                    <div class="readout-header">
+                        <span class="readout-code">03//INTERVENTIONS</span>
+                        <span class="readout-pip pip-amber" id="pip-approval-pulse"></span>
+                    </div>
+                    <div class="readout-body">
+                        <div class="r-row"><span class="r-lbl">AWAITING_ACTION:</span><span class="r-val text-amber" id="r-pending-count">0</span></div>
+                        <div class="r-detail" id="r-pending-preview">No pending confirmations.</div>
+                    </div>
+                </div>
+
+                <!-- Spatial Node 4: Mid-Right Forensic Feed -->
+                <div class="spatial-readout readout-mid-right font-mono">
+                    <div class="readout-header">
+                        <span class="readout-code">04//FORENSIC_STREAM</span>
+                        <span class="readout-pip pip-teal"></span>
+                    </div>
+                    <div class="readout-body stream-ticker" id="r-stream-ticker">
+                        <!-- Populated by recent audit records -->
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 1: APPROVAL CONSOLE (Tactical Clearance Gateway) -->
+        <div id="spatial-view-approvals" class="spatial-console-view">
+            <div class="console-header">
+                <span class="console-tag font-mono">TACTICAL CLEARANCE CONSOLE // LEVEL 4 AUTHORIZATION</span>
+                <h2 class="console-title">Pending Action Confirmations</h2>
+                <p class="console-desc">Elevated tool operations intercepted by ToolExecutor requiring direct cryptographic human approval.</p>
+            </div>
+            <div class="approvals-spatial-grid" id="spatial-approvals-grid">
+                <!-- Rendered tactical clearance cards -->
+            </div>
+        </div>
+
+        <!-- VIEW 2: SECURITY & FORENSIC LOG -->
+        <div id="spatial-view-security" class="spatial-console-view">
+            <div class="console-header flex-between">
+                <div>
+                    <span class="console-tag font-mono">CYBERNETIC FORENSICS // AUDIT INTEGRITY</span>
+                    <h2 class="console-title">Security Operations Audit Log</h2>
+                    <p class="console-desc">Chronological reviewable event records with recursive credential and secret redaction.</p>
+                </div>
+                <div class="terminal-search-wrap">
+                    <span class="search-glyph font-mono">></span>
+                    <input type="text" id="spatial-audit-search" class="terminal-search-input font-mono" placeholder="filter event, component, tool...">
+                </div>
+            </div>
+            <div class="spatial-table-container">
+                <table class="spatial-data-table font-mono" id="spatial-audit-table">
+                    <thead>
+                        <tr>
+                            <th>TIMESTAMP</th>
+                            <th>EVENT IDENTIFIER</th>
+                            <th>SUBSYSTEM</th>
+                            <th>RISK GRADE</th>
+                            <th>REDACTED PARAMETERS / PAYLOAD</th>
+                        </tr>
+                    </thead>
+                    <tbody id="spatial-audit-tbody">
+                        <!-- Populated dynamically -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- VIEW 3: SYSTEM INTEGRITY MATRIX -->
+        <div id="spatial-view-integrity" class="spatial-console-view">
+            <div class="console-header flex-between">
+                <div>
+                    <span class="console-tag font-mono">INTEGRITY MATRIX // SHA-256 BASELINES</span>
+                    <h2 class="console-title">Protected Files & Runtime Consistency</h2>
+                    <p class="console-desc">Tamper detection monitored against authorized known-good checksums and database schemas.</p>
+                </div>
+                <button id="btn-spatial-integrity-scan" class="hud-btn-ghost font-mono">
+                    <span>INITIATE RE-VERIFICATION SCAN</span>
+                </button>
+            </div>
+            <div class="spatial-grid-2col">
+                <div class="spatial-subpanel">
+                    <div class="subpanel-title font-mono">CHECKSUM BASELINES</div>
+                    <div class="integrity-node-list" id="spatial-integrity-list">
+                        <!-- Populated -->
+                    </div>
+                </div>
+                <div class="spatial-subpanel">
+                    <div class="subpanel-title font-mono">TAMPER VIOLATION ENFORCEMENT</div>
+                    <div class="policy-memo font-mono">
+                        <div class="memo-item"><span class="text-cyan">VIOLATION RESPONSE:</span> IMMEDIATE EMERGENCY SHUTDOWN</div>
+                        <div class="memo-item"><span class="text-cyan">MONITORED TARGET:</span> config/permissions.json (SHA-256 Hash Locked)</div>
+                        <div class="memo-item"><span class="text-cyan">DATABASE INTEGRITY:</span> SQLite PRAGMA check on StateStore & MemoryStore</div>
+                        <div class="memo-item"><span class="text-cyan">TICK COUNTER:</span> Advancing monotonic rate check</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 4: SELF-HEALING RECOVERY CIRCUIT -->
+        <div id="spatial-view-recovery" class="spatial-console-view">
+            <div class="console-header">
+                <span class="console-tag font-mono">SELF-HEALING // BOUNDED FAULT RECOVERY</span>
+                <h2 class="console-title">Multi-Level Recovery Circuit</h2>
+                <p class="console-desc">Automated evidence-based recovery across 9 deterministic operational stages.</p>
+            </div>
+
+            <!-- Dynamic 9-Stage Recovery Circuit Flow -->
+            <div class="circuit-flow-board">
+                <div class="circuit-node font-mono" data-step="1"><span class="c-num">01</span><span class="c-lbl">DETECT</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="2"><span class="c-num">02</span><span class="c-lbl">DIAGNOSE</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="3"><span class="c-num">03</span><span class="c-lbl">CLASSIFY</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="4"><span class="c-num">04</span><span class="c-lbl">PLAN</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="5"><span class="c-num">05</span><span class="c-lbl">AUTHORIZE</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="6"><span class="c-num">06</span><span class="c-lbl">EXECUTE</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="7"><span class="c-num">07</span><span class="c-lbl">VERIFY</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="8"><span class="c-num">08</span><span class="c-lbl">ROLLBACK</span></div>
+                <div class="c-wire"></div>
+                <div class="circuit-node font-mono" data-step="9"><span class="c-num">09</span><span class="c-lbl">RECORD</span></div>
+            </div>
+
+            <div class="spatial-grid-2col">
+                <div class="spatial-subpanel font-mono" id="spatial-rec-coordinator">
+                    <!-- Populated -->
+                </div>
+                <div class="spatial-subpanel font-mono" id="spatial-rec-reports">
+                    <!-- Populated -->
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 5: EVOLUTION ENGINE -->
+        <div id="spatial-view-evolution" class="spatial-console-view">
+            <div class="console-header">
+                <span class="console-tag font-mono">EVOLUTION ENGINE // CONTROLLED MUTATION CHAMBER</span>
+                <h2 class="console-title">Experimental Journal & Rollback Seals</h2>
+                <p class="console-desc">Guards core security subsystems against self-modification without elevated cryptographic authorization.</p>
+            </div>
+            <div class="spatial-table-container">
+                <table class="spatial-data-table font-mono">
+                    <thead>
+                        <tr>
+                            <th>EXPERIMENT</th>
+                            <th>HYPOTHESIS / GOAL</th>
+                            <th>MUTATED MODULES</th>
+                            <th>CLEARANCE</th>
+                            <th>DEPLOYMENT OUTCOME</th>
+                        </tr>
+                    </thead>
+                    <tbody id="spatial-evolution-tbody">
+                        <!-- Populated -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- VIEW 6: PERSISTENCE & MEMORY -->
+        <div id="spatial-view-persistence" class="spatial-console-view">
+            <div class="console-header flex-between">
+                <div>
+                    <span class="console-tag font-mono">PERSISTENCE CLUSTER // ATOMIC INTEGRITY</span>
+                    <h2 class="console-title">SQLite Memory & Runtime State Stores</h2>
+                    <p class="console-desc">Native SQLite PRAGMA validation, transient flag reset, and snapshot backup restoration.</p>
+                </div>
+                <button id="btn-spatial-db-backup" class="hud-btn-ghost font-mono">
+                    <span>CREATE ATOMIC SNAPSHOT BACKUP</span>
+                </button>
+            </div>
+            <div class="spatial-grid-2col font-mono">
+                <div class="spatial-subpanel">
+                    <div class="subpanel-title">PRAGMA INTEGRITY HEALTH</div>
+                    <div class="cluster-status-card">
+                        <div class="cluster-row"><span>StateStore:</span><span class="text-green" id="prg-state-val">PRAGMA CHECK: OK</span></div>
+                        <div class="cluster-row"><span>MemoryStore:</span><span class="text-green" id="prg-mem-val">PRAGMA CHECK: OK</span></div>
+                        <div class="cluster-row"><span>Transient Activity Flags:</span><span class="text-cyan">ISOLATED ON RESTORE</span></div>
+                    </div>
+                </div>
+                <div class="spatial-subpanel">
+                    <div class="subpanel-title">BACKUP RECOVERY LOG</div>
+                    <div id="spatial-backup-output" class="backup-log-box">Awaiting backup trigger...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- VIEW 7: POLICY VAULT -->
+        <div id="spatial-view-policies" class="spatial-console-view">
+            <div class="console-header">
+                <span class="console-tag font-mono">AUTHORIZATION VAULT // DETERMINISTIC PRECEDENCE</span>
+                <h2 class="console-title">Global Risk & Tool Policy Rules</h2>
+                <p class="console-desc">Strict precedence: Explicit deny rules override tool configurations. Sensitive operations default-deny.</p>
+            </div>
+            <div class="spatial-grid-2col font-mono">
+                <div class="spatial-subpanel">
+                    <div class="subpanel-title">RISK LEVEL DEFAULTS</div>
+                    <div class="rules-list" id="spatial-risk-rules"></div>
+                </div>
+                <div class="spatial-subpanel">
+                    <div class="subpanel-title">TOOL-SPECIFIC OVERRIDES</div>
+                    <div class="rules-list" id="spatial-tool-rules"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Contextual Directive Terminal (Direct Chat & Command Interface to NiraCore) -->
+    <div class="contextual-terminal-wrap">
+        <div class="directive-prompt-bar font-mono">
+            <span class="prompt-glyph text-cyan">>_</span>
+            <input type="text" id="directive-input" class="directive-input" placeholder="Transmit direct instruction or operational query to Nira..." autocomplete="off">
+            <button id="btn-transmit-directive" class="btn-transmit font-mono">TRANSMIT</button>
+        </div>
+        <div id="directive-feedback-line" class="directive-feedback font-mono hidden"></div>
+    </div>
+
+    <!-- Floating Holographic Command Dock (Spatial Navigation) -->
+    <nav class="holographic-dock" aria-label="Command Center Dock Navigation">
+        <button class="dock-btn active" data-target="spatial-main-environment" title="Command Center // Core HUD">
+            <span class="dock-icon">⬢</span>
+            <span class="dock-tag font-mono">CORE</span>
+        </button>
+        <button class="dock-btn" data-target="spatial-view-approvals" title="Approval Gateway">
+            <span class="dock-icon">◈</span>
+            <span class="dock-tag font-mono">APPROVALS</span>
+            <span class="dock-badge hidden" id="dock-approvals-badge">0</span>
+        </button>
+        <button class="dock-btn" data-target="spatial-view-security" title="Security Operations & Forensic Audit">
+            <span class="dock-icon">◬</span>
+            <span class="dock-tag font-mono">FORENSICS</span>
+        </button>
+        <button class="dock-btn" data-target="spatial-view-integrity" title="Integrity Checksum Matrix">
+            <span class="dock-icon">⎔</span>
+            <span class="dock-tag font-mono">INTEGRITY</span>
+        </button>
+        <button class="dock-btn" data-target="spatial-view-recovery" title="Self-Healing Recovery Circuit">
+            <span class="dock-icon">↻</span>
+            <span class="dock-tag font-mono">HEALING</span>
+        </button>
+        <button class="dock-btn" data-target="spatial-view-evolution" title="Evolution Mutation Sandbox">
+            <span class="dock-icon">🧬</span>
+            <span class="dock-tag font-mono">EVOLUTION</span>
+        </button>
+        <button class="dock-btn" data-target="spatial-view-persistence" title="Database & Persistence Vault">
+            <span class="dock-icon">🗄</span>
+            <span class="dock-tag font-mono">STORAGE</span>
+        </button>
+        <button class="dock-btn" data-target="spatial-view-policies" title="Authorization Policy Matrix">
+            <span class="dock-icon">⚖</span>
+            <span class="dock-tag font-mono">POLICY</span>
+        </button>
+    </nav>
+
+    <!-- Tactical Emergency Stop Armed Modal -->
+    <div id="tactical-killswitch-modal" class="modal-backdrop-hologram hidden">
+        <div class="killswitch-terminal-frame font-mono">
+            <div class="killswitch-hazard-stripe"></div>
+            <div class="killswitch-content">
+                <div class="text-red killswitch-header-title">⚠ ARMED KILLSWITCH CONFIRMATION ⚠</div>
+                <p class="killswitch-text">
+                    Engaging emergency stop enforces immediate operational boundary lock:
+                </p>
+                <div class="killswitch-effects">
+                    <div>[✓] Immediate halt of autonomous planning and runtime loops.</div>
+                    <div>[✓] Immediate revocation and invalidation of all pending approvals.</div>
+                    <div>[✓] Hardware block on direct or approved ToolExecutor runs.</div>
+                    <div>[✓] Broadcast of guardian.emergency_stop event.</div>
+                </div>
+                <div class="killswitch-input-wrap">
+                    <label for="stop-reason-terminal">AUDIT LOG REASON:</label>
+                    <input type="text" id="stop-reason-terminal" class="terminal-text-input" value="Tactical emergency stop cord engaged from Holographic Command Environment">
+                </div>
+                <div class="killswitch-actions">
+                    <button id="btn-abort-killswitch" class="hud-btn-ghost">ABORT</button>
+                    <button id="btn-engage-killswitch" class="hud-btn-killswitch">EXECUTE DISARM</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

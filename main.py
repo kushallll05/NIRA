@@ -1,10 +1,9 @@
-from core.nira import NiraCore
+from ui.server import start_ui_server
 
 
 def main() -> None:
-    nira = NiraCore()
-    nira.start()
+    start_ui_server(port=8080, open_browser=True)
 
 
 if __name__ == "__main__":
-    main()
+    main()

@@ -144,3 +144,35 @@ class MemoryStore:
                 row["metadata"]
             ),
         )
+
+    def check_integrity(self) -> bool:
+        try:
+            with self._connect() as connection:
+                rows = connection.execute("PRAGMA integrity_check").fetchall()
+                return len(rows) == 1 and rows[0][0] == "ok"
+        except Exception:
+            return False
+
+    def backup(self, backup_path: str | Path | None = None) -> Path:
+        target = Path(backup_path) if backup_path else self.database_path.with_suffix(".mem_bak.db")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as src:
+            with sqlite3.connect(target) as dst:
+                src.backup(dst)
+        return target
+
+    def restore_backup(self, backup_path: str | Path) -> bool:
+        src_path = Path(backup_path)
+        if not src_path.is_file():
+            return False
+        try:
+            with sqlite3.connect(src_path) as test_conn:
+                rows = test_conn.execute("PRAGMA integrity_check").fetchall()
+                if not (len(rows) == 1 and rows[0][0] == "ok"):
+                    return False
+            with sqlite3.connect(src_path) as src:
+                with self._connect() as dst:
+                    src.backup(dst)
+            return True
+        except Exception:
+            return False

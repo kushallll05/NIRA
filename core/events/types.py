@@ -25,3 +25,9 @@ SPEAKING_STOPPED = "voice.speaking_stopped"
 
 STATE_CHANGED = "state.changed"
 RUNTIME_TICK = "runtime.tick"
+
+SECURITY_AUTHORIZED = "security.authorized"
+SECURITY_DENIED = "security.denied"
+SECURITY_APPROVAL_REQUESTED = "security.approval_requested"
+SECURITY_EMERGENCY_STOP = "guardian.emergency_stop"
+SECURITY_EMERGENCY_BLOCKED = "security.emergency_stop_blocked"
