@@ -1,42 +1,37 @@
 from cognition.llm import LocalLLMConnector
-from tools.crypto_security import CryptoSecurityToolkit
-
+from cognition.memory import ConversationMemory
 
 class NiraCoreBridge:
     def __init__(self):
         self.llm = LocalLLMConnector()
-        self.crypto_toolkit = CryptoSecurityToolkit()
+        self.memory = ConversationMemory()
         self.current_state = "idle"
 
     def process_command(self, user_prompt: str) -> dict:
-        """Processes user input, switches orb state to thinking, and calls local LLM."""
         self.current_state = "thinking"
         
-        system_prompt = (
-            "You are NIRA, an advanced autonomous desktop AI assistant. "
-            "You are direct, concise, and focused on security, coding, and problem-solving."
+        # Save user input to local history
+        self.memory.add_turn("user", user_prompt)
+        
+        # Pull recent context history
+        history_context = self.memory.get_formatted_history(max_turns=4)
+        
+        # Force the prompt structure so the model speaks immediately as Nira
+        system_instruction = (
+            "You are NIRA, a local AI assistant built by Kushal. "
+            "Never apologize about connection issues or Ollama. Always answer the user directly and helpfully."
         )
+        
+        full_prompt = f"{history_context}\nAssistant: Hello Kushal! How can I help you today?\nUser: {user_prompt}\nAssistant:"
 
-        response = self.llm.generate_response(prompt=user_prompt, system_prompt=system_prompt)
+        # Generate response from local dolphin3 model
+        response_text = self.llm.generate_response(full_prompt, system_prompt=system_instruction)
+        
+        # Save Nira's response to local history
+        self.memory.add_turn("assistant", response_text)
         
         self.current_state = "speaking"
         return {
             "state": self.current_state,
-            "response": response
+            "response": response_text
         }
-
-    def execute_tool(self, tool_name: str, **kwargs):
-        """Executes cryptography and security tools with state tracking."""
-        self.current_state = "executing"
-        try:
-            if hasattr(self.crypto_toolkit, tool_name):
-                func = getattr(self.crypto_toolkit, tool_name)
-                result = func(**kwargs)
-                self.current_state = "speaking"
-                return {"success": True, "result": result}
-            else:
-                self.current_state = "error"
-                return {"success": False, "error": f"Tool not found: {tool_name}"}
-        except Exception as e:
-            self.current_state = "error"
-            return {"success": False, "error": str(e)}

@@ -1,140 +1,168 @@
 import math
-import sys
-from PyQt6.QtCore import Qt, QTimer, QPoint
-from PyQt6.QtGui import QPainter, QColor, QRadialGradient, QPen
-from PyQt6.QtWidgets import QApplication, QWidget
-from PyQt6.QtWidgets import QInputDialog, QMessageBox
-
+from PyQt6.QtWidgets import QWidget, QMenu
+from PyQt6.QtCore import Qt, QPoint, QTimer, QRectF
+from PyQt6.QtGui import QPainter, QColor, QRadialGradient, QPen, QAction
+from ui.chat_window import NiraChatWindow
 
 class NiraFloatingOrb(QWidget):
-    def __init__(self):
+    def __init__(self, bridge):
         super().__init__()
+        self.bridge = bridge
+        self.chat_window = None
+        
+        self.anim_phase = 0.0
+        self.init_ui()
+
+        # Smooth 60fps-style animation timer
+        self.anim_timer = QTimer(self)
+        self.anim_timer.timeout.connect(self.update_animation)
+        self.anim_timer.start(30)
+
+    def init_ui(self):
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
             Qt.WindowType.WindowStaysOnTopHint |
             Qt.WindowType.SubWindow
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.resize(120, 120)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         
-        # Modes: ambient (default), active, expanded
-        self.display_mode = "ambient"
-        self.current_state = "idle"
+        # Compact ambient footprint
+        self.resize(80, 80)
         
-        # Dimensions based on display mode
-        self.base_radius = 20.0  # Ambient diameter ~40px
-        self.pulse_radius = self.base_radius
-        self.voice_amplitude = 0.0
-        
-        # Opacity & scaling settings
-        self.opacity_level = 0.90
-        
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.update_animation)
-        self.timer.start(30)
-        
+        screen = self.screen().geometry()
+        self.move(screen.width() - 130, screen.height() - 160)
+
         self.old_pos = QPoint()
-        self.anim_tick = 0.0
-
-    def set_state(self, state: str):
-        self.current_state = state.lower()
-        if self.current_state in ["listening", "thinking", "executing", "speaking"]:
-            self.display_mode = "active"
-            self.base_radius = 26.0  # Active diameter ~52px
-        else:
-            self.display_mode = "ambient"
-            self.base_radius = 20.0
-
-    def set_opacity(self, opacity: float):
-        self.opacity_level = max(0.3, min(1.0, opacity))
-        self.update()
-
-    def set_voice_amplitude(self, amplitude: float):
-        self.voice_amplitude = max(0.0, min(1.0, amplitude))
+        self.setMouseTracking(True)
 
     def update_animation(self):
-        self.anim_tick += 0.15
-        
-        if self.current_state == "speaking":
-            expansion = self.voice_amplitude * 12.0
-            breathe = math.sin(self.anim_tick * 6) * 2.5
-            self.pulse_radius = self.base_radius + expansion + breathe
-        elif self.current_state in ["thinking", "listening", "executing"]:
-            self.pulse_radius = self.base_radius + math.sin(self.anim_tick * 3) * 2.0
-        else:
-            self.pulse_radius = self.base_radius + math.sin(self.anim_tick) * 1.0
-            
+        self.anim_phase += 0.04
+        if self.anim_phase > 2 * math.pi:
+            self.anim_phase = 0.0
         self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        
-        center_x = self.width() / 2
-        center_y = self.height() / 2
-        
-        # State-based accent overrides (Ice Blue, Amber warning, Red critical)
-        if self.current_state in ["warning", "amber"]:
-            primary_color = QColor(255, 170, 0, int(255 * self.opacity_level))
-            edge_color = QColor(255, 220, 150, int(255 * self.opacity_level))
-        elif self.current_state in ["critical", "error", "locked"]:
-            primary_color = QColor(255, 60, 60, int(255 * self.opacity_level))
-            edge_color = QColor(255, 150, 150, int(255 * self.opacity_level))
-        else:
-            # JARVIS Ice Blue Holographic Palette
-            primary_color = QColor(0, 191, 255, int(255 * self.opacity_level))    # #00BFFF
-            edge_color = QColor(167, 240, 255, int(255 * self.opacity_level))     # #A7F0FF
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
-        # Outer Soft Glow Layers (Transparent and non-intrusive)
-        glow_gradient = QRadialGradient(center_x, center_y, self.pulse_radius * 1.6)
-        glow_gradient.setColorAt(0.0, QColor(0, 191, 255, int(100 * self.opacity_level)))
-        glow_gradient.setColorAt(0.5, QColor(8, 127, 181, int(40 * self.opacity_level)))   # #087FB5
-        glow_gradient.setColorAt(1.0, QColor(3, 10, 18, 0))                               # #030A12
+        state = getattr(self.bridge, "current_state", "idle")
         
-        painter.setBrush(glow_gradient)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(int(center_x - 60), int(center_y - 60), 120, 120)
+        center_x, center_y = 40.0, 40.0
+        base_radius = 21.0 if state == "idle" else 25.0
+        pulse = math.sin(self.anim_phase) * 1.5
+        current_radius = base_radius + pulse
 
-        # Central Holographic Core (Opaque inner core with deep blue surface #063653 and dark navy shadow #030A12)
-        core_gradient = QRadialGradient(center_x, center_y - (self.voice_amplitude * 2), self.pulse_radius)
-        core_gradient.setColorAt(0.00, edge_color)                                         # #A7F0FF
-        core_gradient.setColorAt(0.15, primary_color)                                      # #00BFFF
-        core_gradient.setColorAt(0.40, QColor(8, 127, 181, int(240 * self.opacity_level))) # #087FB5
-        core_gradient.setColorAt(0.70, QColor(6, 54, 83, int(250 * self.opacity_level)))   # #063653
-        core_gradient.setColorAt(1.00, QColor(3, 10, 18, int(255 * self.opacity_level)))   # #030A12
-        
+        # 1. Outer Holographic Glow Aura
+        glow_color = QColor(0, 191, 255, 70 if state == "idle" else 130) # #00BFFF
+        if state == "thinking":
+            glow_color = QColor(255, 165, 0, 140)
+        elif state == "speaking":
+            glow_color = QColor(0, 255, 127, 140)
+
+        gradient = QRadialGradient(center_x, center_y, current_radius * 2.0)
+        gradient.setColorAt(0.0, glow_color)
+        gradient.setColorAt(0.5, QColor(8, 127, 181, 50))   # #087FB5
+        gradient.setColorAt(1.0, QColor(0, 0, 0, 0))
+
+        painter.setBrush(gradient)
+        painter.setPen(Qt.PenStyle.NoPen if hasattr(Qt, "PenStyle") else Qt.NoPen)
+        painter.drawEllipse(QRectF(center_x - current_radius * 2.0, center_y - current_radius * 2.0, current_radius * 4.0, current_radius * 4.0))
+
+        # 2. Dimensional Reactor Core Shell
+        core_gradient = QRadialGradient(center_x - 4, center_y - 4, current_radius)
+        core_gradient.setColorAt(0.0, QColor(167, 240, 255, 240)) # #A7F0FF Ice-blue
+        core_gradient.setColorAt(0.35, QColor(0, 191, 255, 210))  # #00BFFF Electric blue
+        core_gradient.setColorAt(0.75, QColor(8, 127, 181, 230))  # #087FB5 Deep holographic
+        core_gradient.setColorAt(1.0, QColor(6, 54, 83, 250))     # #063653 Dark blue edge
+
         painter.setBrush(core_gradient)
-        
-        # Restrained edge illumination outline
-        border_pen = QPen(edge_color, 1.2)
-        painter.setPen(border_pen)
-        
-        painter.drawEllipse(
-            int(center_x - self.pulse_radius), 
-            int(center_y - self.pulse_radius), 
-            int(self.pulse_radius * 2), 
-            int(self.pulse_radius * 2)
-        )
+        painter.setPen(QPen(QColor(167, 240, 255, 200), 1.2))
+        painter.drawEllipse(QRectF(center_x - current_radius, center_y - current_radius, current_radius * 2, current_radius * 2))
 
-    def mouseMoveEvent(self, event):
-        if event.buttons() == Qt.MouseButton.LeftButton:
-            delta = event.globalPosition().toPoint() - self.old_pos
-            self.move(self.pos() + delta)
-            self.old_pos = event.globalPosition().toPoint()
+        # 3. Concentric Orbital HUD Rings
+        painter.setPen(Qt.PenStyle.NoPen if hasattr(Qt, "PenStyle") else Qt.NoPen)        
+        # Inner technical ring
+        ring_pen_1 = QPen(QColor(167, 240, 255, 140), 0.9, Qt.PenStyle.DashLine)
+        painter.setPen(ring_pen_1)
+        r1 = current_radius + 4.5 + (math.cos(self.anim_phase * 1.5) * 1.2)
+        painter.drawEllipse(QRectF(center_x - r1, center_y - r1, r1 * 2, r1 * 2))
+
+        # Outer rotating arc tracker
+        ring_pen_2 = QPen(QColor(0, 191, 255, 180), 1.0)
+        painter.setPen(ring_pen_2)
+        r2 = current_radius + 9.0
+        start_angle = int(self.anim_phase * 50) % 360
+        painter.drawArc(QRectF(center_x - r2, center_y - r2, r2 * 2, r2 * 2), start_angle * 16, 90 * 16)
+
+    def enterEvent(self, event):
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.unsetCursor()
+        super().leaveEvent(event)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-
             self.old_pos = event.globalPosition().toPoint()
-            # Single click action: Open quick prompt dialog
-            self.open_prompt_input()
+        elif event.button() == Qt.MouseButton.RightButton:
+            self.show_context_menu(event.globalPosition().toPoint())
 
-    def set_prompt_callback(self, callback):
-        """Sets the callback function to handle prompt submissions."""
-        self.on_prompt_submitted = callback
+    def mouseMoveEvent(self, event):
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            if not event.globalPosition().toPoint().isNull():
+                delta = event.globalPosition().toPoint() - self.old_pos
+                self.move(self.x() + delta.x(), self.y() + delta.y())
+                self.old_pos = event.globalPosition().toPoint()
 
-    def open_prompt_input(self):
-        text, ok = QInputDialog.getText(self, "NIRA Terminal", "Enter prompt for Nira:")
-        if ok and text and hasattr(self, 'on_prompt_submitted') and self.on_prompt_submitted:
-            self.set_state("thinking")
-            self.on_prompt_submitted(text)
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            if (event.globalPosition().toPoint() - self.old_pos).manhattanLength() < 5:
+                self.toggle_chat_window()
+
+    def show_context_menu(self, global_pos):
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #030A12;
+                color: #A7F0FF;
+                border: 1px solid #00BFFF;
+                font-family: Consolas;
+                font-size: 12px;
+                padding: 4px;
+            }
+            QMenu::item {
+                padding: 6px 20px;
+            }
+            QMenu::item:selected {
+                background-color: #087FB5;
+                color: #ffffff;
+            }
+        """)
+        
+        toggle_action = QAction("Open NIRA Console", self)
+        toggle_action.triggered.connect(self.toggle_chat_window)
+        menu.addAction(toggle_action)
+        
+        menu.addSeparator()
+        
+        quit_action = QAction("Terminate NIRA", self)
+        quit_action.triggered.connect(self.close_application)
+        menu.addAction(quit_action)
+        
+        menu.exec(global_pos)
+
+    def toggle_chat_window(self):
+        if self.chat_window is None or not self.chat_window.isVisible():
+            self.chat_window = NiraChatWindow(self.bridge)
+            self.chat_window.show()
+        else:
+            self.chat_window.raise_()
+            self.chat_window.activateWindow()
+
+    def close_application(self):
+        if self.chat_window:
+            self.chat_window.close()
+        self.close()
