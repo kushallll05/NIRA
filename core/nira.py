@@ -54,6 +54,7 @@ from memory.manager import MemoryManager
 from memory.store import MemoryStore
 from memory.formation import MemoryFormation
 from guardian.watchdog import NiraGuardian
+from tools.hash_tool import GenerateHashTool
 
 
 class NiraCore:
@@ -124,6 +125,7 @@ class NiraCore:
 
         # Tool system
         self.tool_registry = ToolRegistry()
+        self.tool_registry.register(GenerateHashTool())
 
         self.browser_controller = BrowserController()
 

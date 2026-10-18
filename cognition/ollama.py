@@ -9,7 +9,7 @@ class OllamaModel(LanguageModel):
 
     def __init__(
         self,
-        model_name: str = "llama3.2",
+        model_name: str = "dolphin3:latest",
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 120.0,
     ) -> None:

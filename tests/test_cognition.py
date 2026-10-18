@@ -1,10 +1,16 @@
 from cognition.engine import CognitiveEngine
-from cognition.ollama import OllamaModel
 from conversation.manager import ConversationManager
 from memory.formation import MemoryFormation
 from memory.manager import MemoryManager
 from memory.store import MemoryStore
 
+class FakeModel:
+    def generate(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ) -> str:
+        return "Nira is your AI assistant. I will remember your project."
 
 def create_engine(tmp_path) -> CognitiveEngine:
     database_path = tmp_path / "test_memory.db"
@@ -19,9 +25,7 @@ def create_engine(tmp_path) -> CognitiveEngine:
         memory=memory
     )
 
-    model = OllamaModel(
-        model_name="llama3.2",
-    )
+    model = FakeModel()
 
     conversation = ConversationManager()
 
