@@ -57,3 +57,21 @@ class NiraCoreBridge:
             ),
             "error": result.error,
         }
+
+    def process_command_stream(self, user_prompt: str, on_token) -> dict:
+        self.current_state = "thinking"
+
+        try:
+            response_text = self.core.chat_stream(user_prompt, on_token)
+            self.current_state = "speaking"
+
+            return {
+                "state": self.current_state,
+                "response": response_text,
+            }
+        except Exception as exc:
+            self.current_state = "idle"
+            return {
+                "state": self.current_state,
+                "response": f"Nira encountered an error: {exc}",
+            }    

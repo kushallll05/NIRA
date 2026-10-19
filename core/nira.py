@@ -422,3 +422,53 @@ class NiraCore:
             description=description,
             priority=priority,
         )
+
+    def chat_stream(self, user_input: str, on_token) -> str:
+        self.state.update_interaction()
+        intent = self.cognitive_engine.understand_intent(user_input)
+
+        self.events.publish(
+            NiraEvent(
+                name="conversation.user_message",
+                data={
+                    "content": user_input,
+                    "intent": intent.name,
+                    "requires_action": intent.requires_action,
+                },
+            )
+        )
+
+        created_goal = None
+        if intent.requires_action:
+            created_goal = self.add_goal(
+                title=intent.goal_title,
+                description=user_input,
+                priority=7,
+            )
+            self.events.publish(
+                NiraEvent(
+                    name="autonomy.goal_created_from_chat",
+                    data={
+                        "goal_id": created_goal.goal_id,
+                        "goal_title": created_goal.title,
+                        "action_type": intent.action_type,
+                        "target": intent.extracted_target,
+                    },
+                )
+            )
+
+        response = self.cognitive_engine.respond_stream(
+            user_input, on_token
+        )
+
+        self.events.publish(
+            NiraEvent(
+                name="conversation.assistant_message",
+                data={
+                    "content": response,
+                    "goal_id": created_goal.goal_id if created_goal else None,
+                },
+            )
+        )
+
+        return response

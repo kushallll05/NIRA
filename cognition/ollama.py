@@ -1,15 +1,15 @@
 
 import requests
-
+import time
 from cognition.model import LanguageModel
-
+import json
 
 class OllamaModel(LanguageModel):
     """Ollama-backed implementation of Nira's language model."""
 
     def __init__(
         self,
-        model_name: str = "dolphin3:latest",
+        model_name: str = "qwen2.5:3b",
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 120.0,
     ) -> None:
@@ -26,19 +26,39 @@ class OllamaModel(LanguageModel):
             "model": self.model_name,
             "prompt": prompt,
             "stream": False,
+            "keep_alive": "10m",
+            "options": {
+                "num_predict": 96,
+                "num_ctx": 2048,
+                "temperature": 0.6,
+                "top_k": 20,
+                "top_p": 0.8,
+            }
         }
 
         if system_prompt is not None:
-            payload["system"] = system_prompt
-
+            payload["system"] = (
+                (system_prompt + "\n\n") if system_prompt else ""
+            ) + (
+                "Be concise and follow the user's requested format exactly. "
+                "For code-only requests, output code only. "
+                "Do not add explanations or comments unless requested."
+            )
         try:
+            start_time = time.perf_counter()
+
             response = requests.post(
+                
                 f"{self.base_url}/api/generate",
                 json=payload,
                 timeout=self.timeout,
             )
             response.raise_for_status()
             data = response.json()
+            print(
+        f"[Nira] Ollama request took "
+        f"{time.perf_counter() - start_time:.2f}s"
+)
 
         except requests.RequestException as exc:
             raise RuntimeError(
@@ -58,3 +78,62 @@ class OllamaModel(LanguageModel):
             )
 
         return result
+
+    def generate_stream(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ):
+        payload = {
+            "model": self.model_name,
+            "prompt": prompt,
+            "stream": True,
+            "keep_alive": "10m",
+            "options": {
+                "num_predict": 96,
+                "num_ctx": 2048,
+                "temperature": 0.6,
+                "top_k": 20,
+                "top_p": 0.8,
+            },
+        }
+
+        if system_prompt is not None:
+            payload["system"] = (
+                (system_prompt + "\n\n") if system_prompt else ""
+            ) + (
+                "Be concise and follow the user's requested format exactly. "
+                "For code-only requests, output code only. "
+                "Do not add explanations or comments unless requested."
+            )
+
+        try:
+            with requests.post(
+                f"{self.base_url}/api/generate",
+                json=payload,
+                timeout=self.timeout,
+                stream=True,
+            ) as response:
+                response.raise_for_status()
+
+                for line in response.iter_lines(decode_unicode=True):
+                    if not line:
+                        continue
+
+                    data = json.loads(line)
+                    token = data.get("response", "")
+
+                    if token:
+                        yield token
+
+                    if data.get("done", False):
+                        break
+
+        except requests.RequestException as exc:
+            raise RuntimeError(
+                f"Ollama streaming request failed: {exc}"
+            ) from exc
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError(
+                "Ollama returned invalid streaming data."
+            ) from exc

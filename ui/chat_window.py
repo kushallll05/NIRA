@@ -1,182 +1,388 @@
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QTextEdit, QLineEdit, QPushButton, QLabel, QFrame
-from PyQt6.QtCore import Qt, QPoint
-from PyQt6.QtGui import QPainter, QColor, QPen
 
+from html import escape
+
+from PyQt6.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QTextEdit,
+    QLineEdit,
+    QPushButton,
+    QLabel,
+    QFrame,
+)
+from PyQt6.QtCore import Qt, QPoint
+from PyQt6.QtCore import Qt, QPoint, QThread, pyqtSignal
+from PyQt6.QtCore import Qt, QPoint, QThread, QTimer, pyqtSignal
+
+class ChatWorker(QThread):
+    token_received = pyqtSignal(str)
+    finished_response = pyqtSignal(dict)
+
+    def __init__(self, bridge, user_text):
+        super().__init__()
+        self.bridge = bridge
+        self.user_text = user_text
+
+    def run(self):
+        result = self.bridge.process_command_stream(
+            self.user_text,
+            self.token_received.emit,
+        )
+        self.finished_response.emit(result)
 class NiraChatWindow(QWidget):
+    BG = "#111111"
+    PAPER = "#F0EEE5"
+    INK = "#111111"
+    ACCENT = "#C6FF00"
+    BORDER = "#F0EEE5"
+    MUTED = "#888880"
+
     def __init__(self, bridge):
         super().__init__()
         self.bridge = bridge
         self.old_pos = QPoint()
+        self.worker = None
+        self.progress_stage = "READY"
+        self.progress_dots = 0
+
+        self.progress_timer = QTimer(self)
+        self.progress_timer.setInterval(350)
+        self.progress_timer.timeout.connect(self.update_progress)
         self.init_ui()
+        self.worker = None
+        self.response_started = False
 
     def init_ui(self):
         self.setWindowTitle("NIRA // INTELLIGENCE CORE")
-        self.resize(440, 600)
-        
-        # Frameless futuristic overlay window with smooth rounded geometry hint
-        self.setWindowFlags(
-            Qt.WindowType.WindowStaysOnTopHint |
-            Qt.WindowType.FramelessWindowHint |
-            Qt.WindowType.Dialog
-        )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.resize(500, 640)
 
-        main_layout = QVBoxLayout()
-        main_layout.setContentsMargins(10, 10, 10, 10)
+        self.setWindowFlags(
+            Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.Dialog
+        )
+        self.setAttribute(
+            Qt.WidgetAttribute.WA_TranslucentBackground, True
+        )
+
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(8, 8, 8, 8)
         main_layout.setSpacing(0)
 
-        # Container frame for custom obsidian border styling
-        container = QFrame(self)
-        container.setStyleSheet("""
-            QFrame {
-                background-color: #030A12;
-                border: 1px solid #087FB5;
-                border-radius: 10px;
-            }
-        """)
+        container = QFrame()
+        container.setStyleSheet(
+            f"""
+            QFrame {{
+                background-color: {self.BG};
+                border: 2px solid {self.BORDER};
+                border-radius: 0px;
+            }}
+            """
+        )
+
         container_layout = QVBoxLayout(container)
         container_layout.setContentsMargins(0, 0, 0, 0)
         container_layout.setSpacing(0)
 
-        # --- CUSTOM TITLE BAR / HEADER ---
-        title_bar = QWidget()
-        title_bar.setFixedHeight(46)
-        title_bar.setStyleSheet("background-color: #063653; border-top-left-radius: 9px; border-top-right-radius: 9px; border-bottom: 1px solid #087FB5;")
-        title_layout = QHBoxLayout(title_bar)
-        title_layout.setContentsMargins(14, 0, 10, 0)
+        # Header
+        header = QWidget()
+        header.setFixedHeight(52)
+        header.setStyleSheet(
+            f"background-color: {self.ACCENT}; border: none;"
+        )
 
-        title_label = QLabel("NIRA // INTELLIGENCE CORE")
-        title_label.setStyleSheet("color: #A7F0FF; font-family: Consolas; font-weight: bold; font-size: 13px; border: none; background: transparent;")
-        
-        status_label = QLabel("● ONLINE · DOLPHIN 3")
-        status_label.setStyleSheet("color: #00FF7F; font-family: Consolas; font-size: 11px; border: none; background: transparent;")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(14, 0, 10, 0)
 
-        close_btn = QPushButton("✕")
-        close_btn.setFixedSize(28, 28)
-        close_btn.setStyleSheet("""
-            QPushButton {
-                background-color: transparent;
-                color: #A7F0FF;
-                border: none;
+        title = QLabel("NIRA_ / INTELLIGENCE CORE")
+        title.setStyleSheet(
+            f"""
+            color: {self.INK};
+            font-family: Consolas;
+            font-size: 13px;
+            font-weight: bold;
+            border: none;
+            """
+        )
+
+        self.status_label = QLabel("● LOCAL SYSTEM")
+        self.status_label.setStyleSheet(
+            f"""
+            color: {self.INK};
+            font-family: Consolas;
+            font-size: 10px;
+            font-weight: bold;
+            border: none;
+            """
+        )
+
+        close_btn = QPushButton("[X]")
+        close_btn.setFixedSize(38, 32)
+        close_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background: {self.BG};
+                color: {self.ACCENT};
+                border: 2px solid {self.BG};
+                border-radius: 0px;
+                font-family: Consolas;
                 font-weight: bold;
-                font-size: 14px;
-                border-radius: 4px;
-            }
-            QPushButton:hover {
-                background-color: rgba(255, 0, 0, 150);
-                color: #ffffff;
-            }
-        """)
+            }}
+            QPushButton:hover {{
+                background: {self.PAPER};
+                color: {self.INK};
+            }}
+            """
+        )
         close_btn.clicked.connect(self.close)
 
-        title_layout.addWidget(title_label)
-        title_layout.addStretch()
-        title_layout.addWidget(status_label)
-        title_layout.addSpacing(10)
-        title_layout.addWidget(close_btn)
-        container_layout.addWidget(title_bar)
+        header_layout.addWidget(title)
+        header_layout.addStretch()
+        header_layout.addWidget(self.status_label)
+        header_layout.addSpacing(8)
+        header_layout.addWidget(close_btn)
+        container_layout.addWidget(header)
 
-        # --- CONVERSATION DISPLAY AREA ---
+        # System information strip
+        info_bar = QLabel("  SYSTEM / 001     MODEL / QWEN 2.5 3B")
+        info_bar.setFixedHeight(30)
+        info_bar.setStyleSheet(
+            f"""
+            background: {self.BG};
+            color: {self.ACCENT};
+            border: none;
+            border-bottom: 2px solid {self.BORDER};
+            font-family: Consolas;
+            font-size: 10px;
+            font-weight: bold;
+            """
+        )
+        container_layout.addWidget(info_bar)
+
+        # Conversation display
         self.chat_display = QTextEdit()
         self.chat_display.setReadOnly(True)
-        self.chat_display.setStyleSheet("""
-            QTextEdit {
-                background-color: #030A12;
-                color: #d4d4d4;
+        self.chat_display.setAcceptRichText(True)
+        self.chat_display.setStyleSheet(
+            f"""
+            QTextEdit {{
+                background-color: {self.BG};
+                color: {self.PAPER};
                 font-family: Consolas;
                 font-size: 13px;
                 border: none;
-                padding: 12px;
-            }
-        """)
-        container_layout.addWidget(self.chat_display)
+                padding: 14px;
+                selection-background-color: {self.ACCENT};
+                selection-color: {self.INK};
+            }}
+            QScrollBar:vertical {{
+                background: {self.BG};
+                width: 10px;
+                margin: 0px;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {self.ACCENT};
+                min-height: 24px;
+            }}
+            QScrollBar::add-line:vertical,
+            QScrollBar::sub-line:vertical {{
+                height: 0px;
+            }}
+            """
+        )
+        container_layout.addWidget(self.chat_display, 1)
 
-        # --- BOTTOM COMPOSER BAR ---
+        # Command composer
         composer_frame = QWidget()
-        composer_frame.setStyleSheet("background-color: #051928; border-bottom-left-radius: 9px; border-bottom-right-radius: 9px; border-top: 1px solid #087FB5;")
-        composer_layout = QHBoxLayout(composer_frame)
+        composer_frame.setStyleSheet(
+            f"background: {self.PAPER}; border: none;"
+        )
+
+        composer_layout = QVBoxLayout(composer_frame)
         composer_layout.setContentsMargins(12, 10, 12, 10)
         composer_layout.setSpacing(8)
 
+        command_label = QLabel("INPUT / ENTER COMMAND")
+        command_label.setStyleSheet(
+            f"""
+            color: {self.INK};
+            font-family: Consolas;
+            font-size: 10px;
+            font-weight: bold;
+            border: none;
+            """
+        )
+        composer_layout.addWidget(command_label)
+
+        input_row = QHBoxLayout()
+        input_row.setSpacing(8)
+
         self.input_field = QLineEdit()
-        self.input_field.setPlaceholderText("Talk to Nira...")
-        self.input_field.setStyleSheet("""
-            QLineEdit {
-                background-color: #030A12;
-                color: #ffffff;
+        self.input_field.setPlaceholderText("Type your command...")
+        self.input_field.setMinimumHeight(42)
+        self.input_field.setStyleSheet(
+            f"""
+            QLineEdit {{
+                background: {self.PAPER};
+                color: {self.INK};
                 font-family: Consolas;
                 font-size: 13px;
-                padding: 8px 12px;
-                border: 1px solid #087FB5;
-                border-radius: 6px;
-            }
-            QLineEdit:focus {
-                border: 1px solid #00BFFF;
-            }
-        """)
+                padding: 8px;
+                border: 2px solid {self.INK};
+                border-radius: 0px;
+            }}
+            QLineEdit:focus {{
+                border: 2px solid #536B00;
+            }}
+            """
+        )
         self.input_field.returnPressed.connect(self.send_message)
-        composer_layout.addWidget(self.input_field)
+        input_row.addWidget(self.input_field, 1)
 
-        self.send_btn = QPushButton("SEND")
-        self.send_btn.setFixedSize(70, 35)
-        self.send_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #087FB5;
-                color: #ffffff;
+        self.send_btn = QPushButton("SEND >")
+        self.send_btn.setFixedSize(92, 42)
+        self.send_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background: {self.ACCENT};
+                color: {self.INK};
+                border: 2px solid {self.INK};
+                border-radius: 0px;
                 font-family: Consolas;
                 font-weight: bold;
                 font-size: 12px;
-                border-radius: 6px;
-                border: none;
-            }
-            QPushButton:hover {
-                background-color: #00BFFF;
-            }
-            QPushButton:pressed {
-                background-color: #063653;
-            }
-        """)
+            }}
+            QPushButton:hover {{
+                background: {self.INK};
+                color: {self.ACCENT};
+                border: 2px solid {self.INK};
+            }}
+            QPushButton:pressed {{
+                background: {self.MUTED};
+                color: {self.PAPER};
+            }}
+            """
+        )
         self.send_btn.clicked.connect(self.send_message)
-        composer_layout.addWidget(self.send_btn)
+        input_row.addWidget(self.send_btn)
 
+        composer_layout.addLayout(input_row)
         container_layout.addWidget(composer_frame)
-        main_layout.addWidget(container)
-        self.setLayout(main_layout)
 
-        # Welcome message in futuristic console style
-        self.append_system_msg("Neural bridge initialized. Local LLM Dolphin3 active.")
+        footer = QLabel("NIRA / LOCAL INTELLIGENCE / BUILD 001")
+        footer.setFixedHeight(27)
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        footer.setStyleSheet(
+            f"""
+            background: {self.BG};
+            color: {self.MUTED};
+            border: none;
+            border-top: 2px solid {self.BORDER};
+            font-family: Consolas;
+            font-size: 9px;
+            """
+        )
+        container_layout.addWidget(footer)
+
+        main_layout.addWidget(container)
+
+        self.append_system_msg(
+            "Neural bridge initialized. Local model ready."
+        )
 
     def append_system_msg(self, text):
-        self.chat_display.append(f"<span style='color: #00BFFF;'><b>[CORE]:</b> {text}</span><br>")
+        safe_text = escape(str(text))
+        self.chat_display.append(
+            f'<p style="color:{self.ACCENT};">'
+            f'<b>[CORE]</b> {safe_text}</p>'
+        )
 
     def send_message(self):
         user_text = self.input_field.text().strip()
-        if not user_text:
+        if not user_text or (self.worker and self.worker.isRunning()):
             return
 
-        # Append user message
-        self.chat_display.append(f"<span style='color: #A7F0FF;'><b>You:</b> {user_text}</span>")
+        self.chat_display.append(
+            f'<p style="color:{self.ACCENT};">'
+            f'<b>YOU /</b> {escape(user_text)}</p>'
+        )
+        self.chat_display.append(
+            f'<p style="color:{self.PAPER};">'
+            f'<b>NIRA /</b> <span id="stream"></span></p>'
+        )
+
+        self.response_started = False
         self.input_field.clear()
+        self.input_field.setEnabled(False)
+        self.send_btn.setEnabled(False)
+        self.send_btn.setText("THINKING...")
 
-        # Process via backend bridge
-        result = self.bridge.process_command(user_text)
-        response_text = result.get("response", "Error: No response from bridge.")
+        self.set_progress("THINKING")
+        self.progress_timer.start()
 
-        # Append Nira response
-        self.chat_display.append(f"<span style='color: #ffffff;'><b>Nira:</b> {response_text}</span><br>")
-        
-        # Auto-scroll to bottom
-        scrollbar = self.chat_display.verticalScrollBar()
-        scrollbar.setValue(scrollbar.maximum())
+        self.worker = ChatWorker(self.bridge, user_text)
+        self.worker.token_received.connect(self.handle_token)
+        self.worker.finished_response.connect(self.handle_finished)
+        self.worker.start()
 
-    # Window dragging support for custom frameless title bar
+
+    def handle_token(self, token):
+        if self.progress_stage != "GENERATING":
+            self.set_progress("GENERATING")
+        cursor = self.chat_display.textCursor()
+        cursor.movePosition(cursor.MoveOperation.End)
+        cursor.insertText(token)
+        self.chat_display.setTextCursor(cursor)
+        self.chat_display.ensureCursorVisible()
+        self.response_started = True
+
+
+    def handle_finished(self, result):
+        self.progress_timer.stop()
+        self.set_progress("COMPLETE")
+        if not self.response_started:
+            response = result.get("response", "No response received.")
+            self.append_system_msg(response)
+
+        self.input_field.setEnabled(True)
+        self.send_btn.setEnabled(True)
+        self.send_btn.setText("SEND >")
+        self.input_field.setFocus()
+        self.worker = None
+
+        QTimer.singleShot(1500, lambda: self.set_progress("READY"))
+
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self.old_pos = event.globalPosition().toPoint()
 
     def mouseMoveEvent(self, event):
         if event.buttons() & Qt.MouseButton.LeftButton:
-            if not event.globalPosition().toPoint().isNull():
-                delta = event.globalPosition().toPoint() - self.old_pos
-                self.move(self.x() + delta.x(), self.y() + delta.y())
-                self.old_pos = event.globalPosition().toPoint()
+            current_pos = event.globalPosition().toPoint()
+            if not current_pos.isNull():
+                delta = current_pos - self.old_pos
+                self.move(self.pos() + delta)
+                self.old_pos = current_pos
+    def set_progress(self, stage):
+        self.progress_stage = stage
+        self.progress_dots = 0
+        self.update_progress()
+
+
+    def update_progress(self):
+        if self.progress_stage == "READY":
+            self.status_label.setText("● LOCAL SYSTEM")
+            return
+
+        self.progress_dots = (self.progress_dots + 1) % 4
+        dots = "." * self.progress_dots
+
+        labels = {
+            "THINKING": "ANALYZING INPUT",
+            "GENERATING": "GENERATING RESPONSE",
+            "COMPLETE": "TASK COMPLETE",
+        }
+
+        label = labels.get(self.progress_stage, self.progress_stage)
+        self.status_label.setText(f"● {label}{dots}")

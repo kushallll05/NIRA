@@ -1,6 +1,7 @@
 
 from threading import Event
 from time import monotonic
+from threading import Event, Thread, current_thread
 
 from autonomy.evaluation import EvaluationEngine
 from autonomy.goals import GoalManager
@@ -36,7 +37,7 @@ class NiraRuntime:
 
         self.events = events
         self.tick_interval = tick_interval
-
+        self._thread: Thread | None = None
         self.goals = GoalManager()
 
         self.planner = planner
@@ -74,8 +75,7 @@ class NiraRuntime:
         return max(0.0, monotonic() - self._started_at)
 
     def start(self) -> None:
-        """Start Nira's continuous internal loop."""
-
+        """Start the runtime in a background thread."""
         if self._running:
             return
 
@@ -84,19 +84,23 @@ class NiraRuntime:
         self._tick_count = 0
         self._started_at = monotonic()
 
+        self._thread = Thread(
+            target=self._run_loop_safe,
+            name="NiraRuntime",
+            daemon=True,
+        )
+        self._thread.start()
         print("Runtime: STARTED")
 
+    def _run_loop_safe(self) -> None:
         try:
             self._run_loop()
-
-        except KeyboardInterrupt:
-            print("Runtime: INTERRUPTED")
-
+        except Exception as exc:
+            print(f"Runtime error: {exc}")
         finally:
             self._running = False
             self._started_at = None
             print("Runtime: STOPPED")
-
     def _run_loop(self) -> None:
         """Continuously process Nira's internal cycles."""
 
@@ -131,10 +135,11 @@ class NiraRuntime:
         self._stop_event.wait(self.tick_interval)
 
     def stop(self) -> None:
-        """Request the runtime to stop."""
-
-        if not self._running:
-            return
-
-        print("Runtime: STOPPING")
+        """Request runtime shutdown and wait for its thread."""
         self._stop_event.set()
+
+        thread = self._thread
+        if thread is not None and thread is not current_thread():
+            thread.join(timeout=5)
+
+        self._thread = None
