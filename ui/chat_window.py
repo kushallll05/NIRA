@@ -145,7 +145,15 @@ class NiraChatWindow(QWidget):
         container_layout.addWidget(header)
 
         # System information strip
-        info_bar = QLabel("  SYSTEM / 001     MODEL / QWEN 2.5 3B")
+        model_name = getattr(self.bridge.core.model, "local_model", None)
+        model_name = getattr(model_name, "model_name", None)
+
+        if model_name is None:
+            model_name = getattr(self.bridge.core.model, "model_name", "UNKNOWN")
+
+        info_bar = QLabel(
+            f"  SYSTEM / 001     MODEL / {model_name.upper()}"
+        )
         info_bar.setFixedHeight(30)
         info_bar.setStyleSheet(
             f"""

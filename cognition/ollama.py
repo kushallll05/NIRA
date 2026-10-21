@@ -9,7 +9,7 @@ class OllamaModel(LanguageModel):
 
     def __init__(
         self,
-        model_name: str = "qwen2.5:3b",
+        model_name: str = "nchapman/dolphin3.0-llama3:3b",
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 120.0,
     ) -> None:
@@ -28,7 +28,7 @@ class OllamaModel(LanguageModel):
             "stream": False,
             "keep_alive": "10m",
             "options": {
-                "num_predict": 96,
+                "num_predict": 256,
                 "num_ctx": 2048,
                 "temperature": 0.6,
                 "top_k": 20,
@@ -90,7 +90,7 @@ class OllamaModel(LanguageModel):
             "stream": True,
             "keep_alive": "10m",
             "options": {
-                "num_predict": 96,
+                "num_predict": 256,
                 "num_ctx": 2048,
                 "temperature": 0.6,
                 "top_k": 20,

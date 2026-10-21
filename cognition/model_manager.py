@@ -17,6 +17,7 @@ class ModelManager(LanguageModel):
         external_model: LanguageModel | None = None,
         mode: str = "local",
         fallback_enabled: bool = True,
+        fallback_model: LanguageModel | None = None,
     ) -> None:
         if mode not in self.VALID_MODES:
             raise ValueError(
@@ -31,6 +32,7 @@ class ModelManager(LanguageModel):
 
         self.local_model = local_model
         self.external_model = external_model
+        self.fallback_model = fallback_model
         self.mode = mode
         self.fallback_enabled = fallback_enabled
 
@@ -39,23 +41,75 @@ class ModelManager(LanguageModel):
         prompt: str,
         system_prompt: str | None = None,
     ) -> str:
-        if self.mode == "local":
-            return self.local_model.generate(prompt, system_prompt)
-
         if self.mode == "external":
-            # Validated during initialization.
-            assert self.external_model is not None
             return self.external_model.generate(prompt, system_prompt)
 
         try:
             return self.local_model.generate(prompt, system_prompt)
         except RuntimeError:
-            if not self.fallback_enabled or self.external_model is None:
+            if not self.fallback_enabled:
+                raise
+
+            fallback = (
+                self.fallback_model
+                if self.mode == "local"
+                else self.external_model
+            )
+
+            if fallback is None:
                 raise
 
             logger.warning(
-                "Local model failed. Attempting external fallback.",
+                "Primary model failed. Attempting fallback.",
                 exc_info=True,
             )
+            return fallback.generate(prompt, system_prompt)
+        
+    def generate_stream(
+        self,
+        prompt: str,
+        system_prompt: str | None = None,
+    ):
+        if self.mode == "external":
+            yield from self._stream_or_generate(
+                self.external_model, prompt, system_prompt
+            )
+            return
 
-            return self.external_model.generate(prompt, system_prompt)
+        try:
+            yield from self._stream_or_generate(
+                self.local_model, prompt, system_prompt
+            )
+        except RuntimeError:
+            if not self.fallback_enabled:
+                raise
+
+            fallback = (
+                self.fallback_model
+                if self.mode == "local"
+                else self.external_model
+            )
+
+            if fallback is None:
+                raise
+
+            logger.warning(
+                "Primary model streaming failed. Attempting fallback.",
+                exc_info=True,
+            )
+            yield from self._stream_or_generate(
+                fallback, prompt, system_prompt
+            )
+
+
+    @staticmethod
+    def _stream_or_generate(model, prompt, system_prompt):
+        if model is None:
+            raise RuntimeError("No model is configured.")
+
+        stream_method = getattr(model, "generate_stream", None)
+
+        if callable(stream_method):
+            yield from stream_method(prompt, system_prompt)
+        else:
+            yield model.generate(prompt, system_prompt)

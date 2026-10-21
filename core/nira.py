@@ -93,7 +93,13 @@ class NiraCore:
                 in {"1", "true", "yes", "on"}
             )
 
-            local_model = OllamaModel()
+            local_model = OllamaModel(
+                model_name="nchapman/dolphin3.0-llama3:3b"
+            )
+
+            fallback_model = OllamaModel(
+                model_name="qwen2.5:3b"
+            )
 
             external_model = None
             if os.getenv("OPENAI_API_KEY"):
@@ -104,6 +110,7 @@ class NiraCore:
                 external_model=external_model,
                 mode=mode,
                 fallback_enabled=fallback_enabled,
+                fallback_model=fallback_model,
             )
 
         # Memory and Conversation
