@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -47,11 +48,13 @@ class NiraInternalLoop:
         self.recovery_engine = recovery_engine
         self.observation_engine = observation_engine or ObservationEngine()
         self.decision_engine = decision_engine or DecisionEngine()
+
         self.last_observation: ObservationSnapshot | None = None
         self.last_decision: DecisionResult | None = None
+        self.last_action_feedback: dict | None = None
+
         self.cycle_count = 0
         self.events = events
-        self.last_action_feedback: dict | None = None
 
     def run_cycle(self) -> InternalCycleResult:
         self.cycle_count += 1
@@ -59,41 +62,43 @@ class NiraInternalLoop:
         observed = self.observe()
         state_updated = self.update_internal_state()
         work_available = self.check_pending_work()
-        action_needed = self.decide_action(
-            work_available=work_available
-        )
+        action_needed = self.decide_action(work_available)
 
         plan_created = False
-        plan = None
+        plan: Plan | None = None
 
         if action_needed:
             plan, plan_created = self.ensure_plan()
 
         execution_started = False
-        execution_result = None
-        evaluation = None
-        recovery_result = None
+        execution_result: PlanExecutionResult | None = None
+        evaluation: EvaluationResult | None = None
+        recovery_result: RecoveryResult | None = None
 
         if plan is not None and self.plan_executor is not None:
             execution_started = True
             execution_result = self.execute_plan(plan)
-            
-        if execution_result is not None:
+
+        if execution_result is not None and plan is not None:
+            success = bool(execution_result.success)
+            executed_goal_id = plan.goal_id
+
             self.last_action_feedback = {
-                "success": bool(getattr(execution_result, "success", False)),
-                "goal_id": plan.goal_id,
+                "success": success,
+                "goal_id": executed_goal_id,
                 "plan_status": plan.status,
-                "completed_steps": getattr(
-                    execution_result, "completed_steps", None
-                ),
+                "completed_steps": execution_result.completed_steps,
                 "failed_step": (
-                    getattr(
-                        getattr(execution_result, "failed_step", None),
-                        "description",
-                        None,
-                    )
+                    execution_result.failed_step.description
+                    if execution_result.failed_step is not None
+                    else None
                 ),
             }
+
+            goal = self.goals.get_goal(executed_goal_id)
+
+            if goal is not None and success:
+                self.goals.complete_goal(executed_goal_id)
 
             if self.events is not None:
                 self.events.publish(
@@ -103,26 +108,26 @@ class NiraInternalLoop:
                     )
                 )
 
-
-            if (
-                execution_result is not None
-                and self.evaluation_engine is not None
-            ):
+            if self.evaluation_engine is not None:
                 evaluation = self.evaluation_engine.evaluate(
                     execution_result
                 )
 
-                recovery_result = self.recover(
-                    evaluation=evaluation,
-                    execution_result=execution_result,
-                )
+                # Only recover failed executions. Successful executions
+                # should not trigger a retry or replan.
+                if not success:
+                    recovery_result = self.recover(
+                        evaluation=evaluation,
+                        execution_result=execution_result,
+                        goal_id=executed_goal_id,
+                    )
 
-                if (
-                    recovery_result is not None
-                    and recovery_result.action == "replan"
-                    and recovery_result.new_plan is not None
-                ):
-                    plan = recovery_result.new_plan
+                    if (
+                        recovery_result is not None
+                        and recovery_result.action == "replan"
+                        and recovery_result.new_plan is not None
+                    ):
+                        plan = recovery_result.new_plan
 
         return InternalCycleResult(
             observed=observed,
@@ -138,8 +143,6 @@ class NiraInternalLoop:
             timestamp=datetime.now().astimezone(),
         )
 
-    
-    
     def observe(self) -> bool:
         recent_events = []
 
@@ -159,18 +162,15 @@ class NiraInternalLoop:
             recent_events=recent_events,
             previous_action=self.last_action_feedback,
         )
+
         return True
-
-
 
     def update_internal_state(self) -> bool:
         return self.last_observation is not None
 
-
     def check_pending_work(self) -> bool:
         return self.goals.has_pending_work()
 
-    
     def decide_action(self, work_available: bool) -> bool:
         if not work_available:
             self.last_decision = DecisionResult(
@@ -193,12 +193,12 @@ class NiraInternalLoop:
         )
 
         # Preserve the existing goal-driven pipeline.
-        # A pending goal remains actionable even if observation is incomplete.
+        # Pending goals remain actionable even if the observation
+        # or decision does not fully capture the available work.
         return (
             self.last_decision.action_needed
             or self.goals.has_pending_work()
         )
-
 
     def ensure_plan(self) -> tuple[Plan | None, bool]:
         goal = self.goals.get_next_pending_goal()
@@ -220,9 +220,8 @@ class NiraInternalLoop:
         self,
         plan: Plan,
     ) -> PlanExecutionResult | None:
-        if self.plan_executor is None or plan is None:
+        if self.plan_executor is None:
             return None
-
 
         return self.plan_executor.execute(plan)
 
@@ -230,11 +229,15 @@ class NiraInternalLoop:
         self,
         evaluation: EvaluationResult,
         execution_result: PlanExecutionResult | None = None,
+        goal_id: str | None = None,
     ) -> RecoveryResult | None:
         if self.recovery_engine is None:
             return None
 
-        goal = self.goals.get_next_pending_goal()
+        if goal_id is not None:
+            goal = self.goals.get_goal(goal_id)
+        else:
+            goal = self.goals.get_next_pending_goal()
 
         if goal is None:
             return None

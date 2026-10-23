@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 
 from memory.manager import MemoryManager
@@ -6,9 +7,7 @@ from memory.models import Memory
 
 @dataclass
 class MemoryDecision:
-    """
-    Describes whether a piece of information should be remembered.
-    """
+    """Describes whether information should be remembered."""
 
     should_remember: bool
     memory_type: str = "general"
@@ -17,104 +16,178 @@ class MemoryDecision:
 
 
 class MemoryFormation:
-    """
-    Decides whether user information is worth storing.
+    """Deterministic selection of useful, lasting information."""
 
-    The initial implementation uses deterministic rules so that
-    memory formation is predictable and easy to test.
-    """
+    PREFERENCE_MARKERS = (
+        "i prefer ",
+        "i like ",
+        "i love ",
+        "i hate ",
+        "my favorite ",
+        "my favourite ",
+        "i usually ",
+        "i always ",
+        "i don't like ",
+        "i dont like ",
+        "i dislike ",
+    )
 
-    def __init__(
-        self,
-        memory: MemoryManager,
-    ) -> None:
+    IDENTITY_MARKERS = (
+        "my name is ",
+        "call me ",
+        "i am studying ",
+        "i'm studying ",
+        "i study ",
+        "i work as ",
+        "i'm a ",
+        "i am a ",
+    )
+
+    PROJECT_MARKERS = (
+        "i'm working on ",
+        "i am working on ",
+        "my project is ",
+        "i'm building ",
+        "i am building ",
+        "i started building ",
+        "i started working on ",
+        "i'm developing ",
+        "i am developing ",
+    )
+
+    EXPLICIT_MEMORY_MARKERS = (
+        "remember that ",
+        "remember this: ",
+        "don't forget that ",
+        "dont forget that ",
+        "keep in mind that ",
+    )
+
+    CORRECTION_MARKERS = (
+        "actually, ",
+        "correction: ",
+        "to correct that, ",
+        "that's changed: ",
+        "that has changed: ",
+        "update: ",
+        "instead, ",
+    )
+
+    def __init__(self, memory: MemoryManager) -> None:
         self.memory = memory
 
-    def evaluate(
-        self,
-        user_input: str,
-    ) -> MemoryDecision:
-        """
-        Evaluate user input and decide whether it contains
-        information worth remembering.
-        """
+    def evaluate(self, user_input: str) -> MemoryDecision:
+        """Determine whether a message contains lasting information."""
 
         text = user_input.strip()
-
         if not text:
+            return MemoryDecision(False, reason="Empty input.")
+
+        lowered = text.casefold()
+
+        for marker in self.EXPLICIT_MEMORY_MARKERS:
+            if lowered.startswith(marker):
+                if text[len(marker):].strip():
+                    return MemoryDecision(
+                        True,
+                        memory_type="general",
+                        importance=0.9,
+                        reason="User explicitly requested memory.",
+                    )
+                return MemoryDecision(
+                    False,
+                    reason="Explicit memory request contained no information.",
+                )
+
+        # A correction is worth remembering only when it contains
+        # a recognizable lasting fact.
+        corrected_text = self._remove_correction_prefix(text)
+        corrected_lower = corrected_text.casefold()
+
+        if corrected_text != text:
+            category = self._classify(corrected_lower)
+            if category:
+                memory_type, importance, reason = category
+                return MemoryDecision(
+                    True,
+                    memory_type=memory_type,
+                    importance=importance,
+                    reason=f"Updated information: {reason}",
+                )
+
+        if text.endswith("?") or len(text.split()) < 3:
             return MemoryDecision(
-                should_remember=False,
-                reason="Empty input.",
+                False,
+                reason="Question or short conversational fragment.",
             )
 
-        lowered = text.lower()
-
-        preference_markers = (
-            "i prefer ",
-            "i like ",
-            "i love ",
-            "i hate ",
-            "my favorite ",
-            "i usually ",
-            "i always ",
-        )
-
-        identity_markers = (
-    "my name is ",
-)
-
-        project_markers = (
-            "i'm working on ",
-            "i am working on ",
-            "my project is ",
-            "i'm building ",
-            "i am building ",
-        )
-
-        if lowered.startswith(preference_markers):
+        category = self._classify(lowered)
+        if category:
+            memory_type, importance, reason = category
             return MemoryDecision(
-                should_remember=True,
-                memory_type="preference",
-                importance=0.8,
-                reason="Detected a user preference.",
-            )
-
-        if lowered.startswith(identity_markers):
-            return MemoryDecision(
-                should_remember=True,
-                memory_type="identity",
-                importance=0.9,
-                reason="Detected user identity information.",
-            )
-
-        if lowered.startswith(project_markers):
-            return MemoryDecision(
-                should_remember=True,
-                memory_type="project",
-                importance=0.8,
-                reason="Detected project information.",
+                True,
+                memory_type=memory_type,
+                importance=importance,
+                reason=reason,
             )
 
         return MemoryDecision(
-            should_remember=False,
+            False,
             reason="No memory-worthy pattern detected.",
         )
 
-    def process(
-        self,
-        user_input: str,
-    ) -> Memory | None:
-        """
-        Evaluate user input and store it when appropriate.
-        """
+    @classmethod
+    def _classify(
+        cls,
+        lowered: str,
+    ) -> tuple[str, float, str] | None:
+        if lowered.startswith(cls.PREFERENCE_MARKERS):
+            return "preference", 0.8, "Detected a user preference."
+
+        if lowered.startswith(cls.IDENTITY_MARKERS):
+            return (
+                "identity",
+                0.9,
+                "Detected user identity or background information.",
+            )
+
+        if lowered.startswith(cls.PROJECT_MARKERS):
+            return "project", 0.8, "Detected ongoing project information."
+
+        return None
+
+    @classmethod
+    def _remove_correction_prefix(cls, text: str) -> str:
+        lowered = text.casefold()
+
+        for marker in cls.CORRECTION_MARKERS:
+            if lowered.startswith(marker):
+                return text[len(marker):].strip()
+
+        return text
+
+    def process(self, user_input: str) -> Memory | None:
+        """Store useful information without guessing what to overwrite."""
 
         decision = self.evaluate(user_input)
-
         if not decision.should_remember:
             return None
 
+        content = user_input.strip()
+        lowered = content.casefold()
+
+        for marker in self.EXPLICIT_MEMORY_MARKERS:
+            if lowered.startswith(marker):
+                content = content[len(marker):].strip()
+                break
+
+        content = self._remove_correction_prefix(content)
+
+        if not content:
+            return None
+
         return self.memory.remember(
-            content=user_input.strip(),
+            content=content,
             memory_type=decision.memory_type,
             importance=decision.importance,
             metadata={

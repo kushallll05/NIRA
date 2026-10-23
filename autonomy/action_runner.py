@@ -30,50 +30,53 @@ class ActionRunner:
         self.resolver = resolver
         self.executor = executor
 
+    
     def run(
         self,
         step: PlanStep,
     ) -> ActionRunResult:
-        """
-        Resolve and execute one plan step.
-        """
+        """Resolve and execute one plan step safely."""
 
         step.mark_running()
 
-        resolution = self.resolver.resolve(step)
+        try:
+            resolution = self.resolver.resolve(step)
 
-        if not resolution.success:
+            if not resolution.success:
+                step.mark_failed()
+                return ActionRunResult(
+                    success=False,
+                    error=resolution.error or "Action resolution failed.",
+                )
+
+            action = resolution.action
+
+            if action is None:
+                step.mark_failed()
+                return ActionRunResult(
+                    success=False,
+                    error="Action resolution returned no action.",
+                )
+
+            result = self.executor.execute_action(action)
+
+            if result.success and result.verified:
+                step.mark_completed()
+                return ActionRunResult(
+                    success=True,
+                    result=result,
+                )
+
             step.mark_failed()
-
             return ActionRunResult(
                 success=False,
-                error=resolution.error,
-            )
-
-        action = resolution.action
-
-        if action is None:
-            step.mark_failed()
-
-            return ActionRunResult(
-                success=False,
-                error="Action resolution returned no action.",
-            )
-
-        result = self.executor.execute_action(action)
-
-        if result.success and result.verified:
-            step.mark_completed()
-
-            return ActionRunResult(
-                success=True,
                 result=result,
+                error=result.error or "Action execution was not verified.",
             )
 
-        step.mark_failed()
-
-        return ActionRunResult(
-            success=False,
-            result=result,
-            error=result.error or "Action execution was not verified.",
-        )
+        except Exception as error:
+            step.mark_failed()
+            return ActionRunResult(
+                success=False,
+                error=f"Action step failed unexpectedly: {error}",
+            )

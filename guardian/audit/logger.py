@@ -8,13 +8,22 @@ from typing import Any
 class AuditLogger:
     SENSITIVE_KEYS = {
         "password",
+        "passwd",
         "api_key",
         "apikey",
+        "access_key",
+        "secret_key",
+        "private_key",
         "token",
+        "access_token",
+        "refresh_token",
         "secret",
         "authorization",
         "auth",
         "credential",
+        "credentials",
+        "cookie",
+        "set_cookie",
     }
 
     def __init__(self, max_records: int = 1000) -> None:
@@ -32,10 +41,29 @@ class AuditLogger:
             return redacted
         if isinstance(data, list):
             return [self.redact(item) for item in data]
+        
         if isinstance(data, str):
-            # Mask obvious bearer tokens or keys if found in strings
-            return re.sub(r"(bearer\s+)[a-zA-Z0-9_\-\.]{12,}", r"\1[REDACTED]", data, flags=re.IGNORECASE)
-        return data
+            # Redact bearer credentials.
+            data = re.sub(
+                r"(?i)(bearer\s+)[a-zA-Z0-9_\-\.~+/]+=*",
+                r"\1[REDACTED]",
+                data,
+            )
+
+            # Redact common key=value and key: value formats.
+            sensitive_names = (
+                r"password|passwd|api[_-]?key|access[_-]?key|"
+                r"secret(?:[_-]?key)?|private[_-]?key|"
+                r"access[_-]?token|refresh[_-]?token|token|"
+                r"authorization|credential|cookie"
+            )
+            data = re.sub(
+                rf"""(?i)\b({sensitive_names})\b(\s*[:=]\s*)"""
+                r"""("[^"]*"|'[^']*'|[^\s,;&]+)""",
+                r"\1\2[REDACTED]",
+                data,
+            )
+            return data
 
     def log(
         self,

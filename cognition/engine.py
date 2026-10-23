@@ -319,10 +319,15 @@ class CognitiveEngine:
         for message in session.get_messages():
             context.messages.append(message)
 
-        memories = self.memory.search(query=user_input, limit=5)
+
+        memories = self.memory.search(
+            query=user_input,
+            limit=Context.MAX_MEMORY_ITEMS,
+        )
 
         for memory in memories:
             context.add_memory(memory)
+
 
         return context
 

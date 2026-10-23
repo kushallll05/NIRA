@@ -1,12 +1,11 @@
+
 from memory.models import Memory
 from memory.retriever import MemoryRetriever
 from memory.store import MemoryStore
 
 
 class MemoryManager:
-    """
-    High-level interface for Nira's memory system.
-    """
+    """High-level interface for Nira's memory system."""
 
     def __init__(
         self,
@@ -15,6 +14,11 @@ class MemoryManager:
         self.store = store or MemoryStore()
         self.retriever = MemoryRetriever(self.store)
 
+    @staticmethod
+    def _normalize(content: str) -> str:
+        """Normalize text for exact duplicate comparisons."""
+        return " ".join(content.casefold().split()).strip(" .!?")
+
     def remember(
         self,
         content: str,
@@ -22,25 +26,50 @@ class MemoryManager:
         importance: float = 0.5,
         metadata: dict | None = None,
     ) -> Memory:
-        """Create and persist a new memory."""
+        """Save a memory, avoiding exact duplicates."""
+
+        content = content.strip()
+        if not content:
+            raise ValueError("Memory content cannot be empty.")
+
+        normalized = self._normalize(content)
+        incoming_metadata = dict(metadata or {})
+
+        # Inspect stored records directly. Duplicate detection should
+        # not mark memories as accessed through the retrieval pipeline.
+        candidates = self.store.list_memories(limit=10_000)
+
+        for existing in candidates:
+            if (
+                existing.memory_type == memory_type
+                and self._normalize(existing.content) == normalized
+            ):
+                # Preserve the original record and merge non-conflicting
+                # metadata keys from the new observation.
+                merged_metadata = dict(existing.metadata)
+                merged_metadata.update(incoming_metadata)
+
+                if merged_metadata != existing.metadata:
+                    existing.metadata = merged_metadata
+                    existing.importance = max(
+                        existing.importance,
+                        float(importance),
+                    )
+                    self.store.save(existing)
+
+                return existing
 
         memory = Memory(
             content=content,
             memory_type=memory_type,
             importance=importance,
-            metadata=metadata or {},
+            metadata=incoming_metadata,
         )
-
         self.store.save(memory)
-
         return memory
 
-    def get(
-        self,
-        memory_id: str,
-    ) -> Memory | None:
+    def get(self, memory_id: str) -> Memory | None:
         """Retrieve a specific memory by ID."""
-
         return self.store.get(memory_id)
 
     def search(
@@ -49,8 +78,4 @@ class MemoryManager:
         limit: int = 5,
     ) -> list[Memory]:
         """Retrieve memories relevant to a query."""
-
-        return self.retriever.search(
-            query=query,
-            limit=limit,
-        )
+        return self.retriever.search(query=query, limit=limit)

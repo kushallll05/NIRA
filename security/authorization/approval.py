@@ -64,6 +64,18 @@ class ApprovalManager:
         self._requests[approval.request_id] = approval
         return deepcopy(approval)
 
+        
+        if ttl_seconds is not None and ttl_seconds <= 0:
+            raise ValueError("TTL must be greater than zero.")
+
+        if (
+            ttl_seconds is None
+            and self.default_ttl_seconds is not None
+            and self.default_ttl_seconds <= 0
+        ):
+            raise ValueError("Default TTL must be greater than zero.")
+
+
     def get(self, request_id: str) -> ApprovalRequest | None:
         request = self._requests.get(request_id)
         if request is None:

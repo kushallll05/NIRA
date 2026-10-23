@@ -52,16 +52,23 @@ class AuthorizationEngine:
             self._validate_policies(tool_policies)
             self.tool_policies.update(tool_policies)
 
+
     def _validate_policies(
         self,
         policies: dict[str, str],
     ) -> None:
         for name, policy in policies.items():
-            if policy not in self.VALID_POLICIES:
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(
+                    "Policy names must be non-empty strings."
+                )
+
+            if not isinstance(policy, str) or policy not in self.VALID_POLICIES:
                 raise ValueError(
                     f"Invalid policy '{policy}' for '{name}'. "
                     f"Choose from {sorted(self.VALID_POLICIES)}."
                 )
+
 
     def authorize(self, tool: Tool) -> AuthorizationDecision:
         tool_name = tool.name
