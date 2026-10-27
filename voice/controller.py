@@ -29,19 +29,22 @@ class VoiceController:
     MODEL_CACHE = "K:/NIRA_MODELS"
     EDGE_VOICE = "en-US-EmmaMultilingualNeural"
 
-    def __init__(self, chat_handler, model_path=None):
+    
+    def __init__(self, chat_handler, model_path=None, load_whisper=True):
         self.chat_handler = chat_handler
         self.stop_event = threading.Event()
         self.state = "idle"
         self.edge_voice = self.EDGE_VOICE
+        self.model = None
 
-        print("Voice: loading Whisper model...", flush=True)
-        self.model = WhisperModel(
-            str(model_path or self.MODEL_NAME),
-            device="cpu",
-            compute_type="int8",
-            download_root=self.MODEL_CACHE,
-        )
+        if load_whisper:
+            print("Voice: loading Whisper model...", flush=True)
+            self.model = WhisperModel(
+                str(model_path or self.MODEL_NAME),
+                device="cpu",
+                compute_type="int8",
+                download_root=self.MODEL_CACHE,
+            )
 
         # Offline fallback.
         self.speaker = pyttsx3.init()
@@ -361,120 +364,182 @@ class VoiceController:
             chunks.append(current)
 
         return chunks
-
-
-
     
+
     def _speak_edge(self, text):
-        """Generate short Emma MP3 chunks and play them as they arrive."""
-        if not self.pygame_ready:
-            raise RuntimeError(
-                "pygame audio playback is unavailable."
-            )
+        """Stream Emma's MP3 output through FFmpeg into sounddevice."""
 
-        chunks = self._split_speech_chunks(text, max_chars=500)
-        total_start = time.perf_counter()
+        import subprocess
+        import imageio_ffmpeg
 
-        for index, chunk in enumerate(chunks, start=1):
-            if self.stop_event.is_set():
-                break
+        ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+        started = time.perf_counter()
+        first_pcm_time = None
+        playback_errors = []
+        playback_started = threading.Event()
+        playback_finished = threading.Event()
 
-            with tempfile.NamedTemporaryFile(
-                suffix=".mp3", delete=False
-            ) as temp:
-                audio_path = Path(temp.name)
-
-            try:
-                async def generate_speech(text_to_speak=chunk):
-                    communicate = edge_tts.Communicate(
-                        text_to_speak,
-                        self.edge_voice,
-                        rate="-5%",
-                        pitch="-2Hz",
-                    )
-
-                    audio_data = bytearray()
-                    first_audio_time = None
-                    start = time.perf_counter()
-
-                    async for item in communicate.stream():
-                        if item.get("type") != "audio":
-                            continue
-
-                        data = item.get("data", b"")
-                        if not data:
-                            continue
-
-                        if first_audio_time is None:
-                            first_audio_time = (
-                                time.perf_counter() - start
-                            )
-
-                        audio_data.extend(data)
-
-                    return bytes(audio_data), first_audio_time
-
-                generation_start = time.perf_counter()
-
-                audio_bytes, first_audio_time = asyncio.run(
-                    asyncio.wait_for(
-                        generate_speech(),
-                        timeout=25,
-                    )
-                )
-
-                if not audio_bytes:
-                    raise RuntimeError(
-                        "Edge TTS returned no audio data."
-                    )
-
-                audio_path.write_bytes(audio_bytes)
-
-                generation_time = (
-                    time.perf_counter() - generation_start
-                )
-
-                if index == 1:
-                    print(
-                        f"[TIMING] Emma first chunk received: "
-                        f"{first_audio_time:.2f}s",
-                        flush=True,
-                    )
-                    print(
-                        f"[TIMING] First MP3 ready: "
-                        f"{generation_time:.2f}s",
-                        flush=True,
-                    )
-
-                pygame.mixer.music.load(str(audio_path))
-                pygame.mixer.music.play()
-
-                while pygame.mixer.music.get_busy():
-                    if self.stop_event.is_set():
-                        pygame.mixer.music.stop()
-                        break
-                    time.sleep(0.05)
-
-                print(
-                    f"[TTS] Played chunk {index}/{len(chunks)}",
-                    flush=True,
-                )
-
-            finally:
-                try:
-                    pygame.mixer.music.stop()
-                    pygame.mixer.music.unload()
-                except Exception:
-                    pass
-
-                audio_path.unlink(missing_ok=True)
-
-        print(
-            f"[TIMING] Emma total generation + playback: "
-            f"{time.perf_counter() - total_start:.2f}s",
-            flush=True,
+        process = subprocess.Popen(
+            [
+                ffmpeg_path,
+                "-hide_banner",
+                "-loglevel", "error",
+                "-f", "mp3",
+                "-probesize", "32",
+                "-analyzeduration", "0",
+                "-i", "pipe:0",
+                "-vn",
+                "-flush_packets", "1",
+                "-f", "s16le",
+                "-acodec", "pcm_s16le",
+                "-ac", "1",
+                "-ar", "24000",
+                "pipe:1",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
         )
 
+        def playback_worker():
+            nonlocal first_pcm_time
+
+            try:
+                with sd.OutputStream(
+                    samplerate=24000,
+                    channels=1,
+                    dtype="int16",
+                    blocksize=2048,
+                ) as output:
+                    playback_started.set()
+
+                    while True:
+                        # Read a small amount so playback can start early.
+                        data = process.stdout.read(2048)
+
+                        if not data:
+                            break
+
+                        usable = len(data) - (len(data) % 2)
+                        if not usable:
+                            continue
+
+                        if first_pcm_time is None:
+                            first_pcm_time = time.perf_counter() - started
+                            print(
+                                f"[TIMING] Emma first decoded PCM: "
+                                f"{first_pcm_time:.2f}s",
+                                flush=True,
+                            )
+
+                        samples = np.frombuffer(
+                            data[:usable], dtype=np.int16
+                        )
+                        output.write(samples)
+
+            except Exception as exc:
+                playback_errors.append(exc)
+                print(
+                    f"[TTS PLAYBACK ERROR] {type(exc).__name__}: {exc}",
+                    flush=True,
+                )
+            finally:
+                playback_finished.set()
+
+        playback_thread = threading.Thread(
+            target=playback_worker,
+            name="NIRA-Emma-Playback",
+            daemon=True,
+        )
+        playback_thread.start()
+
+        async def stream_emma():
+            packet_count = 0
+
+            communicate = edge_tts.Communicate(
+                text,
+                self.edge_voice,
+                rate="-5%",
+                pitch="-2Hz",
+            )
+
+            async for item in communicate.stream():
+                if self.stop_event.is_set():
+                    break
+
+                if item.get("type") != "audio":
+                    continue
+
+                data = item.get("data", b"")
+                if not data:
+                    continue
+
+                process.stdin.write(data)
+                process.stdin.flush()
+                packet_count += 1
+
+            return packet_count
+
+        packet_count = 0
+
+        try:
+            if not playback_started.wait(timeout=5):
+                raise RuntimeError(
+                    "Could not initialize the audio playback stream."
+                )
+
+            packet_count = asyncio.run(
+                asyncio.wait_for(stream_emma(), timeout=60)
+            )
+
+        finally:
+            try:
+                process.stdin.close()
+            except (BrokenPipeError, OSError, AttributeError):
+                pass
+
+            # Closing stdin signals end-of-stream to FFmpeg.
+            # Keep draining stdout while FFmpeg flushes its final PCM.
+            playback_thread.join(timeout=30)
+
+            if playback_thread.is_alive():
+                process.kill()
+                playback_thread.join(timeout=5)
+                raise RuntimeError(
+                    "Audio playback thread did not finish."
+                )
+
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+            try:
+                process.stdout.close()
+            except (OSError, AttributeError):
+                pass
+
+        if playback_errors:
+            raise RuntimeError(
+                f"Audio playback failed: {playback_errors[0]}"
+            )
+
+        if process.returncode != 0:
+            raise RuntimeError(
+                f"FFmpeg exited with code {process.returncode}."
+            )
+
+        if packet_count == 0:
+            raise RuntimeError("Emma returned no audio packets.")
+
+        print(
+            f"[TIMING] Emma streaming finished in "
+            f"{time.perf_counter() - started:.2f}s; "
+            f"received {packet_count} packets.",
+            flush=True,
+        )
 
     def speak(self, text):
         """Use Emma online, with a logged offline fallback."""
@@ -486,7 +551,9 @@ class VoiceController:
 
         try:
             try:
+                print("[TTS DEBUG] Starting Emma speech...", flush=True)
                 self._speak_edge(text)
+                print("[TTS DEBUG] Emma speech method returned.", flush=True)
 
             except Exception as exc:
                 print(

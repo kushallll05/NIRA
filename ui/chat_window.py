@@ -1,6 +1,6 @@
 
 from html import escape
-
+from voice.controller import VoiceController
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -15,21 +15,72 @@ from PyQt6.QtCore import Qt, QPoint
 from PyQt6.QtCore import Qt, QPoint, QThread, pyqtSignal
 from PyQt6.QtCore import Qt, QPoint, QThread, QTimer, pyqtSignal
 
+import re
+
 class ChatWorker(QThread):
     token_received = pyqtSignal(str)
+    speech_chunk_ready = pyqtSignal(str)
     finished_response = pyqtSignal(dict)
 
     def __init__(self, bridge, user_text):
         super().__init__()
         self.bridge = bridge
         self.user_text = user_text
+        self.speech_buffer = ""
+        self.speech_enabled = True
+
+    def _emit_speakable_chunks(self, token):
+        self.speech_buffer += token
+
+        while True:
+            match = re.search(r"(?<=[.!?])\s+", self.speech_buffer)
+            if not match:
+                break
+
+            chunk = self.speech_buffer[:match.end()].strip()
+            self.speech_buffer = self.speech_buffer[match.end():]
+
+            if chunk:
+                self.speech_chunk_ready.emit(chunk)
 
     def run(self):
+        def on_token(token):
+            self.token_received.emit(token)
+            self._emit_speakable_chunks(token)
+
         result = self.bridge.process_command_stream(
             self.user_text,
-            self.token_received.emit,
+            on_token,
         )
+
+        remaining = self.speech_buffer.strip()
+        if remaining:
+            self.speech_chunk_ready.emit(remaining)
+
         self.finished_response.emit(result)
+
+
+class SpeechWorker(QThread):
+    finished_speech = pyqtSignal()
+    speech_error = pyqtSignal(str)
+
+    def __init__(self, speaker, text):
+        super().__init__()
+        self.speaker = speaker
+        self.text = text
+
+    def run(self):
+        try:
+            self.speaker.speak(self.text)
+        except Exception as exc:
+            self.speech_error.emit(
+                f"{type(exc).__name__}: {exc}"
+            )
+        finally:
+            self.finished_speech.emit()
+
+
+
 class NiraChatWindow(QWidget):
     BG = "#111111"
     PAPER = "#F0EEE5"
@@ -43,6 +94,13 @@ class NiraChatWindow(QWidget):
         self.bridge = bridge
         self.old_pos = QPoint()
         self.worker = None
+        self.speech_queue = []
+        self.speech_queue_active = False
+        self.speech_worker = None
+        self.speech_controller = VoiceController(
+            chat_handler=lambda _text: "",
+            load_whisper=False,
+        )
         self.progress_stage = "READY"
         self.progress_dots = 0
 
@@ -357,9 +415,67 @@ class NiraChatWindow(QWidget):
         self.send_btn.setEnabled(True)
         self.send_btn.setText("SEND >")
         self.input_field.setFocus()
+        
         self.worker = None
+        response = str(result.get("response", "")).strip()
 
+        if response and not response.startswith("Nira encountered an error:"):
+            self.bridge.current_state = "speaking"
+            self.speech_worker = SpeechWorker(
+                self.speech_controller,
+                response,
+            )
+            self.speech_worker.finished_speech.connect(
+                self.handle_speech_finished
+            )
+            self.speech_worker.speech_error.connect(
+                lambda error: print(
+                    f"[NIRA TTS ERROR] {error}",
+                    flush=True,
+                )
+            )
+            self.speech_worker.start()
+        else:
+            self.bridge.current_state = "idle"
+       
         QTimer.singleShot(1500, lambda: self.set_progress("READY"))
+
+    
+
+    def handle_speech_finished(self):
+        self.speech_worker = None
+        self.start_next_speech()
+
+
+    
+    def enqueue_speech(self, text):
+        if text.strip():
+            self.speech_queue.append(text.strip())
+            self.start_next_speech()
+
+    def start_next_speech(self):
+        if self.speech_worker is not None:
+            return
+
+        if not self.speech_queue:
+            self.speech_queue_active = False
+            self.bridge.current_state = "idle"
+            return
+
+        self.speech_queue_active = True
+        self.bridge.current_state = "speaking"
+
+        text = self.speech_queue.pop(0)
+        self.speech_worker = SpeechWorker(self.speech_controller, text)
+        self.speech_worker.finished_speech.connect(
+            self.handle_speech_finished
+        )
+        self.speech_worker.speech_error.connect(
+            lambda error: print(f"[NIRA TTS ERROR] {error}", flush=True)
+        )
+        self.speech_worker.start()
+
+
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -394,3 +510,33 @@ class NiraChatWindow(QWidget):
 
         label = labels.get(self.progress_stage, self.progress_stage)
         self.status_label.setText(f"● {label}{dots}")
+
+    
+
+    def closeEvent(self, event):
+        if self.worker is not None and self.worker.isRunning():
+            self.worker.wait(3000)
+
+            if self.worker.isRunning():
+                print(
+                    "[NIRA] Chat is still processing. "
+                    "Wait for the response before closing.",
+                    flush=True,
+                )
+                event.ignore()
+                return
+
+        if (
+            self.speech_worker is not None
+            and self.speech_worker.isRunning()
+        ):
+            print(
+                "[NIRA] Emma is still speaking. "
+                "Wait for playback to finish before closing.",
+                flush=True,
+            )
+            event.ignore()
+            return
+
+        event.accept()
+
