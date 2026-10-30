@@ -76,12 +76,20 @@ class ModelManager(LanguageModel):
             )
             return
 
+        emitted_any = False
+
         try:
-            yield from self._stream_or_generate(
+            for chunk in self._stream_or_generate(
                 self.local_model, prompt, system_prompt
-            )
+            ):
+                if chunk:
+                    emitted_any = True
+                yield chunk
+
         except RuntimeError:
-            if not self.fallback_enabled:
+            # Never start a second answer after part of the first
+            # answer has already been sent to the UI.
+            if emitted_any or not self.fallback_enabled:
                 raise
 
             fallback = (
@@ -94,13 +102,14 @@ class ModelManager(LanguageModel):
                 raise
 
             logger.warning(
-                "Primary model streaming failed. Attempting fallback.",
+                "Primary model failed before producing output. "
+                "Attempting fallback.",
                 exc_info=True,
             )
+
             yield from self._stream_or_generate(
                 fallback, prompt, system_prompt
             )
-
 
     @staticmethod
     def _stream_or_generate(model, prompt, system_prompt):

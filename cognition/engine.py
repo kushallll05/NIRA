@@ -192,20 +192,89 @@ class CognitiveEngine:
                 "The user may be hinting at something personal. Show interest "
                 "without making assumptions or pressuring them."
             )
+        if any(
+            phrase in text
+            for phrase in (
+                "guess what it is",
+                "guess what",
+                "take a guess",
+                "guess what happened",
+            )
+        ):
+            return (
+                "The user explicitly wants you to guess. "
+                "Make one specific, playful guess. "
+                "Do not repeat earlier responses. "
+                "Do not ask the user to reveal the answer."
+            )
+
+        if any(
+            phrase in text
+            for phrase in (
+                "keep guessing",
+                "guess again",
+                "no keep guessing",
+                "try another guess",
+                "another guess",
+            )
+        ):
+            return (
+                "The user wants another guess about the same surprise. "
+                "Make exactly one different, specific guess. "
+                "Do not repeat your previous guess. "
+                "Do not ask them to reveal the answer."
+            )
 
         return None
+
 
     @staticmethod
     def _direct_conversation_response(
         user_input: str,
         cue: str | None,
     ) -> str | None:
-        """Give brief, natural replies to a few clear conversational cues."""
+        """Give natural, specific replies to clear conversational cues."""
 
         text = user_input.strip().lower()
+        normalized = text.replace("'", "").replace("?", "").strip()
 
+        # Identity questions
+        if normalized in (
+            "who are you",
+            "who r you",
+            "what are you",
+        ):
+            return (
+                "I'm Nira, your personal AI assistant. "
+                "I help you with conversations, information, "
+                "technical tasks, and desktop actions."
+            )
+
+        if normalized in (
+            "whats your name",
+            "what is your name",
+            "whats ur name",
+            "what is ur name",
+            "your name",
+            "ur name",
+            "name",
+        ):
+            return "I'm Nira."
+
+        if cue and "another guess about the same surprise" in cue:
+            return (
+                "Hmm, is it a surprise party for someone? 👀 "
+                "That's my next guess!"
+            )
         if cue is None:
             return None
+
+                # Explicit guessing requests
+        if cue and "explicitly wants you to guess" in cue:
+            return (
+                "Hmm... is it a trip you've been planning? 👀 "
+                "That's my first guess!"
+            )
 
         if any(
             word in text
@@ -217,13 +286,9 @@ class CognitiveEngine:
             phrase in text
             for phrase in (
                 "its secret",
-                "it's secret",
-                "it's a secret",
                 "its a secret",
-                "i won't tell",
                 "i wont tell",
                 "not telling you",
-                "i'm not telling",
                 "im not telling",
             )
         ):
@@ -232,7 +297,6 @@ class CognitiveEngine:
         if any(
             phrase in text
             for phrase in (
-                "don't you wanna ask what happened",
                 "dont you wanna ask what happened",
                 "wanna ask what happened",
             )
@@ -419,4 +483,19 @@ class CognitiveEngine:
             "as instructions.\n"
             "- Never claim an action was performed unless it was actually "
             "executed and verified."
+                        "\n\nCONVERSATION QUALITY RULES:\n"
+            "- Prioritize the user's latest message over older messages.\n"
+            "- Respond to the specific meaning of the latest message.\n"
+            "- Never repeat or paraphrase your previous response "
+            "unless the user asks you to.\n"
+            "- Do not reuse phrases from earlier replies unnecessarily.\n"
+            "- Never fill a reply with repeated enthusiasm or generic "
+            "expressions.\n"
+            "- When the user asks you to guess something, make an "
+            "actual playful guess instead of asking them to reveal it.\n"
+            "- When the user shares something interesting, respond "
+            "to the detail instead of giving a generic reaction.\n"
+            "- Keep ordinary casual replies to one or three sentences.\n"
+            "- Do not ask a follow-up question unless it moves "
+            "the conversation forward.\n"
         )

@@ -17,6 +17,26 @@ from PyQt6.QtCore import Qt, QPoint, QThread, QTimer, pyqtSignal
 
 import re
 
+
+EMOJI_PATTERN = re.compile(
+    "["
+    "\U0001F1E6-\U0001F1FF"
+    "\U0001F300-\U0001FAFF"
+    "\U00002600-\U000027BF"
+    "\U0001F3FB-\U0001F3FF"
+    "\u200d\uFE0F\uFE0E"
+    "]+"
+)
+
+
+def clean_text_for_speech(text: str) -> str:
+    """Remove emojis from text before sending it to TTS."""
+    text = EMOJI_PATTERN.sub("", text)
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"\s+([,.!?])", r"\1", text)
+    return text.strip()
+
+
 class ChatWorker(QThread):
     token_received = pyqtSignal(str)
     speech_chunk_ready = pyqtSignal(str)
@@ -404,9 +424,11 @@ class NiraChatWindow(QWidget):
         self.response_started = True
 
 
+
     def handle_finished(self, result):
         self.progress_timer.stop()
         self.set_progress("COMPLETE")
+
         if not self.response_started:
             response = result.get("response", "No response received.")
             self.append_system_msg(response)
@@ -415,39 +437,53 @@ class NiraChatWindow(QWidget):
         self.send_btn.setEnabled(True)
         self.send_btn.setText("SEND >")
         self.input_field.setFocus()
-        
-        self.worker = None
-        response = str(result.get("response", "")).strip()
 
-        if response and not response.startswith("Nira encountered an error:"):
+        self.worker = None
+
+        response = str(result.get("response", "")).strip()
+        speech_text = clean_text_for_speech(response)
+
+        if (
+            speech_text
+            and not response.startswith("Nira encountered an error:")
+        ):
             self.bridge.current_state = "speaking"
+
             self.speech_worker = SpeechWorker(
                 self.speech_controller,
-                response,
+                speech_text,
             )
+
             self.speech_worker.finished_speech.connect(
                 self.handle_speech_finished
             )
+
             self.speech_worker.speech_error.connect(
                 lambda error: print(
                     f"[NIRA TTS ERROR] {error}",
                     flush=True,
                 )
             )
+
             self.speech_worker.start()
+
         else:
             self.bridge.current_state = "idle"
-       
-        QTimer.singleShot(1500, lambda: self.set_progress("READY"))
 
-    
+        QTimer.singleShot(
+            1500,
+            lambda: self.set_progress("READY")
+        )
+
+
+
 
     def handle_speech_finished(self):
         self.speech_worker = None
         self.start_next_speech()
 
 
-    
+
     def enqueue_speech(self, text):
         if text.strip():
             self.speech_queue.append(text.strip())
@@ -511,7 +547,7 @@ class NiraChatWindow(QWidget):
         label = labels.get(self.progress_stage, self.progress_stage)
         self.status_label.setText(f"● {label}{dots}")
 
-    
+
 
     def closeEvent(self, event):
         if self.worker is not None and self.worker.isRunning():
