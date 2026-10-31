@@ -80,11 +80,10 @@ class NiraInternalLoop:
             execution_result = self.execute_plan(plan)
 
         if execution_result is not None and plan is not None:
-            success = bool(execution_result.success)
             executed_goal_id = plan.goal_id
 
             self.last_action_feedback = {
-                "success": success,
+                "success": execution_result.success,
                 "goal_id": executed_goal_id,
                 "plan_status": plan.status,
                 "completed_steps": execution_result.completed_steps,
@@ -93,11 +92,30 @@ class NiraInternalLoop:
                     if execution_result.failed_step is not None
                     else None
                 ),
+                "waiting_for_approval": (
+                    execution_result.waiting_for_approval
+                ),
             }
+
+            # Approval is a paused state, not an execution failure.
+            if execution_result.waiting_for_approval:
+                return InternalCycleResult(
+                    observed=observed,
+                    state_updated=state_updated,
+                    work_available=work_available,
+                    action_needed=action_needed,
+                    plan_created=plan_created,
+                    plan=plan,
+                    execution_started=execution_started,
+                    execution_result=execution_result,
+                    evaluation=None,
+                    recovery_result=None,
+                    timestamp=datetime.now().astimezone(),
+                )
 
             goal = self.goals.get_goal(executed_goal_id)
 
-            if goal is not None and success:
+            if goal is not None and execution_result.success:
                 self.goals.complete_goal(executed_goal_id)
 
             if self.events is not None:
@@ -113,9 +131,8 @@ class NiraInternalLoop:
                     execution_result
                 )
 
-                # Only recover failed executions. Successful executions
-                # should not trigger a retry or replan.
-                if not success:
+                # Recover only failed executions.
+                if not execution_result.success:
                     recovery_result = self.recover(
                         evaluation=evaluation,
                         execution_result=execution_result,
@@ -193,8 +210,6 @@ class NiraInternalLoop:
         )
 
         # Preserve the existing goal-driven pipeline.
-        # Pending goals remain actionable even if the observation
-        # or decision does not fully capture the available work.
         return (
             self.last_decision.action_needed
             or self.goals.has_pending_work()

@@ -36,6 +36,7 @@ class VoiceController:
         self.state = "idle"
         self.edge_voice = self.EDGE_VOICE
         self.model = None
+        self.edge_audio_started = threading.Event()
 
         if load_whisper:
             print("Voice: loading Whisper model...", flush=True)
@@ -368,7 +369,7 @@ class VoiceController:
 
     def _speak_edge(self, text):
         """Stream Emma's MP3 output through FFmpeg into sounddevice."""
-
+        self.edge_audio_started.clear()
         import subprocess
         import imageio_ffmpeg
 
@@ -436,6 +437,7 @@ class VoiceController:
                         samples = np.frombuffer(
                             data[:usable], dtype=np.int16
                         )
+                        self.edge_audio_started.set()
                         output.write(samples)
 
             except Exception as exc:
@@ -550,23 +552,29 @@ class VoiceController:
         self._set_state("speaking")
 
         try:
-            try:
-                print("[TTS DEBUG] Starting Emma speech...", flush=True)
-                self._speak_edge(text)
-                print("[TTS DEBUG] Emma speech method returned.", flush=True)
+            print("[TTS DEBUG] Starting Emma speech...", flush=True)
+            self._speak_edge(text)
+            print("[TTS DEBUG] Emma speech method returned.", flush=True)
 
-            except Exception as exc:
+        except Exception as exc:
+            print(
+                f"[TTS ERROR] Edge TTS failed: "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+
+            if self.edge_audio_started.is_set():
                 print(
-                    f"[TTS ERROR] Edge TTS failed: "
-                    f"{type(exc).__name__}: {exc}",
+                    "[TTS] Partial Emma playback detected. "
+                    "Skipping offline fallback to prevent replay.",
                     flush=True,
                 )
+            else:
                 print(
-                    "Using offline fallback voice. "
-                    "Check the connection if you want Emma online.",
+                    "[TTS] No Emma audio played. "
+                    "Using offline fallback.",
                     flush=True,
                 )
-
                 self.speaker.say(text)
                 self.speaker.runAndWait()
 

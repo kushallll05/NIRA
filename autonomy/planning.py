@@ -17,12 +17,25 @@ class PlanStep:
     step_id: str = field(default_factory=lambda: str(uuid4()))
     status: str = "pending"
     action: Action | None = None
+    approval_request_id: str | None = None
+
+    def set_approval_request(self, request_id: str) -> None:
+        self.approval_request_id = request_id
+
+    def clear_approval_request(self) -> None:
+        self.approval_request_id = None
 
     def attach_action(self, action: Action) -> None:
         self.action = action
 
     def mark_running(self) -> None:
         self.status = "running"
+
+    def mark_waiting_for_approval(self) -> None:
+        self.status = "waiting_for_approval"
+
+    def mark_pending(self) -> None:
+        self.status = "pending"
 
     def mark_completed(self) -> None:
         self.status = "completed"
@@ -42,19 +55,42 @@ class Plan:
     @property
     def current_step(self) -> PlanStep | None:
         return next(
-            (step for step in self.steps if step.status == "pending"),
+            (
+                step
+                for step in self.steps
+                if step.status == "pending"
+            ),
             None,
         )
 
     @property
+    def waiting_step(self) -> PlanStep | None:
+        return next(
+            (
+                step
+                for step in self.steps
+                if step.status == "waiting_for_approval"
+            ),
+            None,
+        )
+
+    @property
+    def is_waiting_for_approval(self) -> bool:
+        return self.waiting_step is not None
+
+    @property
     def is_complete(self) -> bool:
         return bool(self.steps) and all(
-            step.status == "completed" for step in self.steps
+            step.status == "completed"
+            for step in self.steps
         )
 
     @property
     def has_failed_step(self) -> bool:
-        return any(step.status == "failed" for step in self.steps)
+        return any(
+            step.status == "failed"
+            for step in self.steps
+        )
 
 
 class PlanningEngine:
@@ -96,12 +132,12 @@ class PlanningEngine:
         try:
             data = json.loads(text)
         except json.JSONDecodeError:
-            # Recover JSON wrapped in a Markdown code fence.
             fenced = re.fullmatch(
                 r"```(?:json)?\s*(.*?)\s*```",
                 text,
                 flags=re.IGNORECASE | re.DOTALL,
             )
+
             if not fenced:
                 raise ValueError(
                     "Planning model returned invalid JSON."
@@ -152,9 +188,14 @@ class PlanningEngine:
                     f"{self.MAX_STEP_LENGTH} characters."
                 )
 
-            plan_steps.append(PlanStep(description=description))
+            plan_steps.append(
+                PlanStep(description=description)
+            )
 
-        return Plan(goal_id=goal.goal_id, steps=plan_steps)
+        return Plan(
+            goal_id=goal.goal_id,
+            steps=plan_steps,
+        )
 
     @staticmethod
     def _system_prompt() -> str:
