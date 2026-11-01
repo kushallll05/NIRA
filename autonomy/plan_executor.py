@@ -27,7 +27,12 @@ class PlanExecutor:
 
     def execute(self, plan: Plan) -> PlanExecutionResult:
         """Execute pending steps until completion, failure, or approval."""
-
+        if not plan.steps:
+            plan.status = "completed"
+            return PlanExecutionResult(
+                success=True,
+                completed_steps=0,
+            )
         if plan.status == "running":
             return PlanExecutionResult(
                 success=False,

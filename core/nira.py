@@ -334,21 +334,69 @@ class NiraCore:
             if request.status == ApprovalStatus.PENDING
         ]
 
+    def _find_approval_plan(self, request_id: str):
+        """Find the active plan step associated with an approval request."""
+        runtime = getattr(self, "runtime", None)
+
+        if runtime is None:
+            return None, None, None
+
+        goals = getattr(runtime, "goals", None)
+
+        if goals is None:
+            return None, None, None
+
+        for goal in goals.list_goals():
+            plan = goal.active_plan
+
+            if plan is None:
+                continue
+
+            for step in plan.steps:
+                if step.approval_request_id == request_id:
+                    return goal, plan, step
+
+        return None, None, None
+
+
     def approve_action(self, request_id: str):
-        """Approve a pending action and execute its stored arguments."""
-        self.tool_executor.approval_manager.decide(
+        """Approve an action and resume its associated plan when available."""
+        approval_manager = self.tool_executor.approval_manager
+
+        approval_manager.decide(
             request_id,
             approved=True,
         )
-        return self.tool_executor.execute_approved(request_id)
+
+        goal, plan, step = self._find_approval_plan(request_id)
+
+        if plan is None:
+            # Supports approvals created outside the autonomous planner.
+            return self.tool_executor.execute_approved(request_id)
+
+        execution_result = self.plan_executor.resume(plan)
+
+        if execution_result.last_result is not None:
+            return execution_result.last_result
+
+        return execution_result
+
 
     def reject_action(self, request_id: str):
-        """Reject a pending action without executing it."""
-        return self.tool_executor.approval_manager.decide(
+        """Reject an action and mark its associated plan step as failed."""
+        result = self.tool_executor.approval_manager.decide(
             request_id,
             approved=False,
         )
 
+        goal, plan, step = self._find_approval_plan(request_id)
+
+        if step is not None:
+            step.clear_approval_request()
+            step.mark_failed()
+            plan.status = "failed"
+
+        return result
     def chat(self, user_input: str) -> str:
         """
         Hold a conversation with Nira.
