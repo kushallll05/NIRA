@@ -41,6 +41,7 @@ def test_runtime_processes_cycles() -> None:
     assert len(received_ticks) > 0
 
 
+
 def test_runtime_drives_internal_loop() -> None:
     events = EventBus()
 
@@ -56,14 +57,17 @@ def test_runtime_drives_internal_loop() -> None:
 
     runtime_thread.start()
 
-    time.sleep(0.05)
+    deadline = time.monotonic() + 2.0
+
+    while (
+        runtime.internal_loop.cycle_count < 1
+        and time.monotonic() < deadline
+    ):
+        time.sleep(0.01)
 
     runtime.stop()
     runtime_thread.join(timeout=1)
 
     assert not runtime.is_running
     assert runtime.tick_count > 0
-    assert (
-        runtime.internal_loop.cycle_count
-        >= runtime.tick_count
-    )
+    assert runtime.internal_loop.cycle_count >= 1

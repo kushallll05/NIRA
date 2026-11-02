@@ -624,3 +624,96 @@ def test_internal_loop_replaces_plan_after_recovery_replan():
     assert result.recovery_result.new_plan is not None
     assert result.plan is result.recovery_result.new_plan
     assert goal.active_plan is result.recovery_result.new_plan
+
+
+def test_internal_loop_executes_new_goal_after_previous_goal_failed():
+    class SuccessTool(Tool):
+        name = "test.success"
+        description = "Succeeds."
+        risk_level = "safe"
+        argument_schema = {}
+        optional_arguments = set()
+
+        def execute(self, arguments):
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message="Completed.",
+                verified=True,
+            )
+
+    class FailingTool(Tool):
+        name = "test.failing"
+        description = "Always fails."
+        risk_level = "safe"
+        argument_schema = {}
+        optional_arguments = set()
+
+        def execute(self, arguments):
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Fatal execution failure.",
+                verified=False,
+            )
+
+    class DynamicSelector:
+        def select(self, instruction):
+            if "failing" in instruction.lower():
+                return ToolSelection(
+                    success=True,
+                    action=Action(tool_name="test.failing", description=instruction),
+                )
+            return ToolSelection(
+                success=True,
+                action=Action(tool_name="test.success", description=instruction),
+            )
+
+    registry = ToolRegistry()
+    registry.register(SuccessTool())
+    registry.register(FailingTool())
+
+    resolver = ActionResolver(registry=registry, tool_selector=DynamicSelector())
+    executor = ToolExecutor(registry=registry)
+    runner = ActionRunner(resolver=resolver, executor=executor)
+    plan_executor = PlanExecutor(action_runner=runner)
+
+    class DynamicModel:
+        def generate(self, prompt, system_prompt=None):
+            if "failing" in prompt.lower():
+                return '{"steps": ["Run failing action"]}'
+            return '{"steps": ["Run successful action"]}'
+
+    planner = PlanningEngine(model=DynamicModel())
+    goals = GoalManager()
+
+    # Add Goal 1 that fails
+    goal1 = goals.add_goal(title="Failing task", priority=5)
+
+    evaluation_engine = EvaluationEngine()
+    recovery_engine = RecoveryEngine(planner=planner, max_replans=0, max_retries=0)
+
+    loop = NiraInternalLoop(
+        goals=goals,
+        planner=planner,
+        plan_executor=plan_executor,
+        evaluation_engine=evaluation_engine,
+        recovery_engine=recovery_engine,
+    )
+
+    # Cycle 1: Goal 1 executes and fails; recovery exhausts and halts
+    res1 = loop.run_cycle()
+    assert res1.execution_result is not None
+    assert res1.execution_result.success is False
+    assert goal1.status == "failed"
+
+    # Now add Goal 2 (new independent request)
+    goal2 = goals.add_goal(title="Successful task", priority=5)
+
+    # Cycle 2: Goal 2 must be picked and executed successfully
+    res2 = loop.run_cycle()
+    assert res2.execution_result is not None
+    assert res2.execution_result.success is True
+    assert res2.plan is not None
+    assert res2.plan.goal_id == goal2.goal_id
+    assert goal2.status == "completed"

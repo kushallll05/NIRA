@@ -115,6 +115,22 @@ class TestIntentClassification:
         intent = engine.understand_intent("search for news")
         assert intent.confidence == 0.85
 
+    def test_leading_punctuation_in_intent_classification(self, tmp_path):
+        engine = make_engine(tmp_path)
+        intent = engine.understand_intent("- Search for Python tutorials")
+        assert intent.requires_action
+        assert intent.name == "action_request"
+        assert intent.action_type == "search"
+        assert "Python tutorials" in intent.extracted_target
+        assert intent.goal_title == "Search for Python tutorials"
+
+    def test_search_on_youtube_is_search_intent(self, tmp_path):
+        engine = make_engine(tmp_path)
+        intent = engine.understand_intent("Search for Python tutorials on YouTube")
+        assert intent.requires_action
+        assert intent.name == "action_request"
+        assert intent.action_type == "search"
+
 
 # ---------------------------------------------------------------------------
 # Part 2: NiraCore.chat → Goal bridge integration tests

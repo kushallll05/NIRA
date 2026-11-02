@@ -1,3 +1,4 @@
+from tools.browser.browser import BrowserController
 from tools.browser.browser import BrowserOpenTool
 from tools.browser.browser import BrowserSearchTool
 
@@ -71,4 +72,212 @@ def test_browser_search_builds_search_url() -> None:
     )
 
     assert result.success is True
-    assert "Formula+1+highlights" in controller.url    
+    assert "Formula+1+highlights" in controller.url
+
+
+class MockPage:
+    def __init__(self, url: str = "about:blank", title: str = "New Tab") -> None:
+        self.url = url
+        self._title = title
+        self._closed = False
+        self.goto_calls: list[str] = []
+
+    def goto(self, url: str, wait_until: str = "domcontentloaded") -> None:
+        if self._closed:
+            raise RuntimeError("Target page has been closed.")
+        self.url = url
+        self.goto_calls.append(url)
+
+    def title(self) -> str:
+        return self._title
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        self._closed = True
+
+    def bring_to_front(self) -> None:
+        pass
+
+
+class MockContext:
+    def __init__(self, pages: list[MockPage] | None = None) -> None:
+        self.pages = pages if pages is not None else []
+
+    def new_page(self) -> MockPage:
+        page = MockPage()
+        self.pages.append(page)
+        return page
+
+
+class MockBrowser:
+    def __init__(self, context: MockContext | None = None) -> None:
+        self._connected = True
+        self.contexts = [context] if context else []
+
+    def is_connected(self) -> bool:
+        return self._connected
+
+    def new_context(self) -> MockContext:
+        ctx = MockContext()
+        self.contexts.append(ctx)
+        return ctx
+
+    def close(self) -> None:
+        self._connected = False
+
+
+class MockPlaywright:
+    def __init__(self, browser: MockBrowser | None = None) -> None:
+        self.chromium = self
+        self._browser = browser
+
+    def launch(self, headless: bool = False) -> MockBrowser:
+        return self._browser or MockBrowser()
+
+    def stop(self) -> None:
+        pass
+
+
+def _create_mock_controller(initial_url: str = "about:blank", title: str = "Test") -> tuple[BrowserController, MockPage]:
+    from tools.browser.browser import BrowserController
+
+    controller = BrowserController()
+    page = MockPage(url=initial_url, title=title)
+    context = MockContext(pages=[page])
+    browser = MockBrowser(context=context)
+    playwright = MockPlaywright(browser=browser)
+
+    controller._page = page
+    controller._context = context
+    controller._browser = browser
+    controller._playwright = playwright
+    return controller, page
+
+
+def test_open_youtube_twice_consecutively() -> None:
+    controller, page = _create_mock_controller()
+
+    # First open
+    res1 = controller.open("https://www.youtube.com/")
+    assert res1.success is True
+    assert res1.verified is True
+    assert page.url == "https://www.youtube.com/"
+    assert page.goto_calls == ["https://www.youtube.com/"]
+
+    # Second open (YouTube already open)
+    res2 = controller.open("https://www.youtube.com/")
+    assert res2.success is True
+    assert res2.verified is True
+    assert "Already on" in res2.message
+    # Safely reused existing page without calling goto again
+    assert len(page.goto_calls) == 1
+
+
+def test_open_google_then_youtube() -> None:
+    controller, page = _create_mock_controller()
+
+    # Open Google
+    res_google = controller.open("https://www.google.com/")
+    assert res_google.success is True
+    assert page.url == "https://www.google.com/"
+
+    # Now open YouTube when Google is open
+    res_youtube = controller.open("https://www.youtube.com/")
+    assert res_youtube.success is True
+    assert res_youtube.verified is True
+    assert page.url == "https://www.youtube.com/"
+    assert page.goto_calls == [
+        "https://www.google.com/",
+        "https://www.youtube.com/",
+    ]
+
+
+def test_open_youtube_then_search_youtube() -> None:
+    controller, page = _create_mock_controller()
+
+    # Open YouTube
+    res_open = controller.open("https://www.youtube.com/")
+    assert res_open.success is True
+
+    # Search on YouTube
+    search_url = "https://www.youtube.com/results?search_query=lo-fi+hip+hop"
+    res_search = controller.open(search_url)
+    assert res_search.success is True
+    assert res_search.verified is True
+    assert page.url == search_url
+    assert page.goto_calls == [
+        "https://www.youtube.com/",
+        search_url,
+    ]
+
+
+def test_repeat_search_command() -> None:
+    controller, page = _create_mock_controller()
+
+    search_url = "https://www.youtube.com/results?search_query=python+tutorial"
+
+    # First search
+    res1 = controller.open(search_url)
+    assert res1.success is True
+    assert page.goto_calls == [search_url]
+
+    # Repeat identical search command
+    res2 = controller.open(search_url)
+    assert res2.success is True
+    assert res2.verified is True
+    assert "Already on" in res2.message
+    # No redundant goto reload
+    assert len(page.goto_calls) == 1
+
+
+def test_browser_stale_closed_page_recovers() -> None:
+    controller, page = _create_mock_controller(initial_url="https://www.google.com/")
+
+    # Simulate active page closed by user
+    page.close()
+    assert page.is_closed() is True
+
+    # Opening YouTube with stale/closed page safely recreates page
+    res = controller.open("https://www.youtube.com/")
+    assert res.success is True
+    assert res.verified is True
+    assert controller._page is not page
+    assert controller._page.is_closed() is False
+    assert controller._page.url == "https://www.youtube.com/"
+
+
+def test_consecutive_open_youtube_same_controller_multithreaded() -> None:
+    import threading
+
+    controller, page = _create_mock_controller()
+    res1 = None
+    res2 = None
+
+    def worker1():
+        nonlocal res1
+        res1 = controller.open("https://www.youtube.com/")
+
+    def worker2():
+        nonlocal res2
+        res2 = controller.open("https://www.youtube.com/")
+
+    t1 = threading.Thread(target=worker1)
+    t1.start()
+    t1.join()
+
+    t2 = threading.Thread(target=worker2)
+    t2.start()
+    t2.join()
+
+    assert res1 is not None
+    assert res1.success is True
+    assert res1.verified is True
+    assert page.url == "https://www.youtube.com/"
+
+    assert res2 is not None
+    assert res2.success is True
+    assert res2.verified is True
+    assert page.url == "https://www.youtube.com/"
+    assert "Already on" in res2.message    

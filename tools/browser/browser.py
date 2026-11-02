@@ -1,19 +1,141 @@
+from concurrent.futures import ThreadPoolExecutor
+from functools import wraps
+import threading
 from typing import Any
 
 from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 
 from tools.base import Tool
 from tools.result import ToolResult
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
+
+
+def _run_on_browser_thread(func):
+    """
+    Ensure Playwright operations execute on a single dedicated thread.
+
+    Playwright's sync API relies on greenlet fibers tied to the thread that
+    started it. Running calls across different autonomy worker threads causes
+    'cannot switch to a different thread' errors.
+    """
+    @wraps(func)
+    def wrapper(self, *args, **kwargs):
+        if not hasattr(self, "_executor") or self._executor is None:
+            return func(self, *args, **kwargs)
+        if threading.current_thread().name.startswith("NiraBrowserThread"):
+            return func(self, *args, **kwargs)
+        return self._executor.submit(func, self, *args, **kwargs).result()
+
+    return wrapper
 
 
 class BrowserController:
     def __init__(self) -> None:
+        self._executor = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="NiraBrowserThread",
+        )
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
         self._context = None
         self._page: Page | None = None
 
+    @staticmethod
+    def _is_same_page_or_site(target_url: str, current_url: str) -> bool:
+        if not current_url or current_url == "about:blank":
+            return False
+        try:
+            t = urlparse(target_url)
+            c = urlparse(current_url)
+            if not c.netloc:
+                return False
+
+            t_netloc = t.netloc.lower().removeprefix("www.")
+            c_netloc = c.netloc.lower().removeprefix("www.")
+
+            if t_netloc != c_netloc:
+                return False
+
+            t_path = t.path.rstrip("/")
+            c_path = c.path.rstrip("/")
+
+            if t.query:
+                return t_path == c_path and t.query == c.query
+
+            if t_path:
+                return t_path == c_path
+
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _is_active_browser(browser: Any) -> bool:
+        if browser is None:
+            return False
+        try:
+            if hasattr(browser, "is_connected") and not browser.is_connected():
+                return False
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _is_active_page(page: Any) -> bool:
+        if page is None:
+            return False
+        try:
+            if hasattr(page, "is_closed") and page.is_closed():
+                return False
+            _ = getattr(page, "url", None)
+            return True
+        except Exception:
+            return False
+
+    def _ensure_active_page(self) -> Page | None:
+        if not self._is_active_browser(self._browser):
+            self._browser = None
+            self._context = None
+            self._page = None
+            return None
+
+        if not self._is_active_page(self._page):
+            if self._context is not None and hasattr(self._context, "pages"):
+                active = [p for p in self._context.pages if self._is_active_page(p)]
+                self._page = active[-1] if active else None
+            else:
+                self._page = None
+
+        return self._page
+
+    def _ensure_page(self) -> Page:
+        if self._playwright is None:
+            self._playwright = sync_playwright().start()
+
+        if not self._is_active_browser(self._browser):
+            self._browser = self._playwright.chromium.launch(
+                headless=False
+            )
+            self._context = None
+            self._page = None
+
+        if self._context is None:
+            self._context = self._browser.new_context()
+            self._page = None
+
+        if not self._is_active_page(self._page):
+            active_pages = [
+                p for p in getattr(self._context, "pages", [])
+                if self._is_active_page(p)
+            ]
+            if active_pages:
+                self._page = active_pages[-1]
+            else:
+                self._page = self._context.new_page()
+
+        return self._page
+
+    @_run_on_browser_thread
     def open(self, url: str) -> ToolResult:
         if not url.startswith(("http://", "https://")):
             return ToolResult(
@@ -23,29 +145,48 @@ class BrowserController:
             )
 
         try:
-            if self._playwright is None:
-                self._playwright = sync_playwright().start()
+            page = self._ensure_page()
 
-            if self._browser is None:
-                self._browser = self._playwright.chromium.launch(
-                    headless=False
+            if self._is_same_page_or_site(url, page.url):
+                return ToolResult(
+                    success=True,
+                    tool_name="browser.open",
+                    message=f"Already on {page.url}",
+                    data={
+                        "url": page.url,
+                        "title": page.title(),
+                    },
+                    verified=True,
                 )
 
-            if self._context is None:
-                self._context = self._browser.new_context()
+            if hasattr(self._context, "pages"):
+                for tab in self._context.pages:
+                    if self._is_active_page(tab) and self._is_same_page_or_site(url, tab.url):
+                        self._page = tab
+                        try:
+                            self._page.bring_to_front()
+                        except Exception:
+                            pass
+                        return ToolResult(
+                            success=True,
+                            tool_name="browser.open",
+                            message=f"Reused existing tab at {self._page.url}",
+                            data={
+                                "url": self._page.url,
+                                "title": self._page.title(),
+                            },
+                            verified=True,
+                        )
 
-            if self._page is None:
-                self._page = self._context.new_page()
-
-            self._page.goto(url, wait_until="domcontentloaded")
+            page.goto(url, wait_until="domcontentloaded")
 
             return ToolResult(
                 success=True,
                 tool_name="browser.open",
                 message=f"Opened {url}",
                 data={
-                    "url": self._page.url,
-                    "title": self._page.title(),
+                    "url": page.url,
+                    "title": page.title(),
                 },
                 verified=True,
             )
@@ -57,14 +198,8 @@ class BrowserController:
                 error=str(error),
             )
 
+    @_run_on_browser_thread
     def navigate(self, url: str) -> ToolResult:
-        if self._page is None:
-            return ToolResult(
-                success=False,
-                tool_name="browser.navigate",
-                error="Browser is not open.",
-            )
-
         if not url.startswith(("http://", "https://")):
             return ToolResult(
                 success=False,
@@ -73,7 +208,21 @@ class BrowserController:
             )
 
         try:
-            self._page.goto(
+            page = self._ensure_page()
+
+            if self._is_same_page_or_site(url, page.url):
+                return ToolResult(
+                    success=True,
+                    tool_name="browser.navigate",
+                    message=f"Already on {page.url}",
+                    data={
+                        "url": page.url,
+                        "title": page.title(),
+                    },
+                    verified=True,
+                )
+
+            page.goto(
                 url,
                 wait_until="domcontentloaded",
             )
@@ -83,8 +232,8 @@ class BrowserController:
                 tool_name="browser.navigate",
                 message=f"Navigated to {url}",
                 data={
-                    "url": self._page.url,
-                    "title": self._page.title(),
+                    "url": page.url,
+                    "title": page.title(),
                 },
                 verified=True,
             )
@@ -94,9 +243,10 @@ class BrowserController:
                 success=False,
                 tool_name="browser.navigate",
                 error=str(error),
-        )
+            )
 
     
+    @_run_on_browser_thread
     def click(self, selector: str) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -143,7 +293,7 @@ class BrowserController:
                 error=str(error),
             )
 
-        
+    @_run_on_browser_thread
     def type_text(self, selector: str, text: str) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -180,6 +330,7 @@ class BrowserController:
                 error=str(error),
             )
 
+    @_run_on_browser_thread
     def go_back(self) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -209,7 +360,7 @@ class BrowserController:
                 error=str(error),
             )
 
-
+    @_run_on_browser_thread
     def go_forward(self) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -237,8 +388,9 @@ class BrowserController:
                 success=False,
                 tool_name="browser.forward",
                 error=str(error),
-            )    
+            )
 
+    @_run_on_browser_thread
     def press_key(self, selector: str, key: str) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -281,6 +433,8 @@ class BrowserController:
                 tool_name="browser.press_key",
                 error=str(error),
             )
+
+    @_run_on_browser_thread
     def scroll(self, direction: str = "down", amount: int = 600) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -326,18 +480,33 @@ class BrowserController:
                 error=str(error),
             )
 
+    @_run_on_browser_thread
     def close(self) -> None:
         if self._browser is not None:
-            self._browser.close()
+            try:
+                self._browser.close()
+            except Exception:
+                pass
             self._browser = None
 
         if self._playwright is not None:
-            self._playwright.stop()
+            try:
+                self._playwright.stop()
+            except Exception:
+                pass
             self._playwright = None
 
         self._context = None
         self._page = None
 
+    def __del__(self) -> None:
+        try:
+            if hasattr(self, "_executor") and self._executor is not None:
+                self._executor.shutdown(wait=False)
+        except Exception:
+            pass
+
+    @_run_on_browser_thread
     def read_page(self) -> ToolResult:
         if self._page is None:
             return ToolResult(
@@ -376,13 +545,11 @@ class BrowserController:
                 error=str(error),
             )
 
+    @_run_on_browser_thread
     def new_tab(self, url: str | None = None) -> ToolResult:
+        self._ensure_active_page()
         if self._context is None:
-            return ToolResult(
-                success=False,
-                tool_name="browser.new_tab",
-                error="Browser is not open.",
-            )
+            self._ensure_page()
 
         try:
             self._page = self._context.new_page()
@@ -418,15 +585,17 @@ class BrowserController:
                 error=str(error),
             )
         
+    @_run_on_browser_thread
     def switch_tab(self, index: int) -> ToolResult:
-        if self._browser is None:
+        self._ensure_active_page()
+        if self._browser is None or self._context is None:
             return ToolResult(
                 success=False,
                 tool_name="browser.switch_tab",
                 error="Browser is not open.",
             )
 
-        pages = self._browser.contexts[0].pages
+        pages = [p for p in getattr(self._context, "pages", []) if self._is_active_page(p)]
 
         if index < 0 or index >= len(pages):
             return ToolResult(
@@ -457,8 +626,11 @@ class BrowserController:
                 tool_name="browser.switch_tab",
                 error=str(error),
             )
+
+    @_run_on_browser_thread
     def list_tabs(self) -> ToolResult:
-        if self._browser is None:
+        self._ensure_active_page()
+        if self._browser is None or self._context is None:
             return ToolResult(
                 success=False,
                 tool_name="browser.list_tabs",
@@ -466,7 +638,7 @@ class BrowserController:
             )
 
         try:
-            pages = self._page.context.pages
+            pages = [p for p in getattr(self._context, "pages", []) if self._is_active_page(p)]
 
             tabs = [
                 {
@@ -492,7 +664,9 @@ class BrowserController:
                 error=str(error),
             )
 
+    @_run_on_browser_thread
     def close_tab(self, index: int) -> ToolResult:
+        self._ensure_active_page()
         if self._context is None:
             return ToolResult(
                 success=False,
@@ -500,7 +674,7 @@ class BrowserController:
                 error="Browser is not open.",
             )
 
-        pages = self._context.pages
+        pages = [p for p in getattr(self._context, "pages", []) if self._is_active_page(p)]
 
         if index < 0 or index >= len(pages):
             return ToolResult(
@@ -520,10 +694,13 @@ class BrowserController:
             page = pages[index]
             page.close()
 
-            remaining_pages = self._context.pages
-            self._page = remaining_pages[
-                min(index, len(remaining_pages) - 1)
-            ]
+            remaining_pages = [p for p in getattr(self._context, "pages", []) if self._is_active_page(p)]
+            if remaining_pages:
+                self._page = remaining_pages[
+                    min(index, len(remaining_pages) - 1)
+                ]
+            else:
+                self._page = None
 
             return ToolResult(
                 success=True,
@@ -531,8 +708,8 @@ class BrowserController:
                 message=f"Closed tab {index}.",
                 data={
                     "remaining_tabs": len(remaining_pages),
-                    "active_url": self._page.url,
-                    "active_title": self._page.title(),
+                    "active_url": self._page.url if self._page else "",
+                    "active_title": self._page.title() if self._page else "",
                 },
                 verified=True,
             )

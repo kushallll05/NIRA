@@ -1,4 +1,5 @@
 
+import re
 from dataclasses import dataclass, field
 
 from autonomy.action_runner import ActionRunner
@@ -156,9 +157,20 @@ class PlanExecutor:
                     ],
                 )
 
+            # Pre-execution check: Do not execute redundant planner steps after the requested outcome is verified.
+            if self._is_unnecessary_followup(step, last_result):
+                step.mark_completed()
+                completed_steps += 1
+                continue
+
             try:
                 action_result = self.action_runner.run(step)
             except Exception as error:
+                if self._is_unnecessary_followup(step, last_result):
+                    step.mark_completed()
+                    completed_steps += 1
+                    continue
+
                 step.mark_failed()
                 plan.status = "failed"
 
@@ -172,7 +184,8 @@ class PlanExecutor:
                     ],
                 )
 
-            last_result = action_result.result
+            if action_result.result is not None:
+                last_result = action_result.result
 
             if action_result.waiting_for_approval:
                 plan.status = "waiting_for_approval"
@@ -185,6 +198,11 @@ class PlanExecutor:
                 )
 
             if not action_result.success:
+                if self._is_unnecessary_followup(step, last_result):
+                    step.mark_completed()
+                    completed_steps += 1
+                    continue
+
                 step.mark_failed()
                 plan.status = "failed"
 
@@ -201,3 +219,56 @@ class PlanExecutor:
 
             step.mark_completed()
             completed_steps += 1
+
+    @staticmethod
+    def _is_unnecessary_followup(
+        step: PlanStep,
+        last_result: ToolResult | None,
+    ) -> bool:
+        """
+        Check if a step is an unnecessary follow-up after verified navigation.
+
+        If the requested website is already open and independently verified,
+        an unnecessary follow-up step must not be executed or cause a false failure report.
+        """
+        if last_result is None or not last_result.success or not last_result.verified:
+            return False
+
+        if last_result.tool_name not in (
+            "browser.open",
+            "browser.navigate",
+            "browser.search",
+        ):
+            return False
+
+        verified_url = (
+            last_result.data.get("url", "")
+            if isinstance(last_result.data, dict)
+            else ""
+        ).lower()
+
+        if not verified_url:
+            return False
+
+        desc = step.description.lower().strip()
+
+        # Search or direct interaction steps should never be treated as unnecessary follow-ups
+        if any(kw in desc for kw in ("search", "find", "query", "type", "press_key")):
+            return False
+
+        # Follow-up browser navigation/selection patterns (e.g. "Select 'YouTube' in browser navigation")
+        if "in browser navigation" in desc or re.search(r"select\s+['\"].+?['\"]\s+in\s+browser\s+navigation", desc):
+            return True
+
+        # Follow-up app icon or click patterns
+        if any(term in desc for term in ("app icon", "icon", "logo")):
+            if any(verb in desc for verb in ("click", "tap", "select", "press")):
+                return True
+
+        # Redundant follow-up actions mentioning the already open domain/target
+        for site in ("youtube", "google", "github", "reddit", "twitter", "wikipedia"):
+            if site in desc and site in verified_url:
+                if any(verb in desc for verb in ("click", "tap", "select", "open")):
+                    return True
+
+        return False

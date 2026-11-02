@@ -111,3 +111,28 @@ def test_planning_engine_rejects_invalid_json() -> None:
         raise AssertionError(
             "Expected ValueError."
         )
+
+
+def test_planning_engine_prunes_redundant_followup_steps() -> None:
+    model = FakePlanningModel(
+        response=(
+            '{"steps": ['
+            '"Open YouTube", '
+            '"Select \'YouTube\' in browser navigation", '
+            '"Click on YouTube app icon"'
+            ']}'
+        )
+    )
+
+    planner = PlanningEngine(model=model)
+    manager = GoalManager()
+    goal = manager.add_goal(
+        title="Open YouTube",
+        description="open YouTube",
+        priority=7,
+    )
+
+    plan = planner.create_plan(goal)
+
+    assert len(plan.steps) == 1
+    assert plan.steps[0].description == "Open YouTube"

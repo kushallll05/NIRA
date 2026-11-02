@@ -98,9 +98,26 @@ class SpeechWorker(QThread):
             )
         finally:
             self.finished_speech.emit()
+class ApprovalWorker(QThread):
+    finished_action = pyqtSignal(str, str, dict)
 
+    def __init__(self, bridge, request_id, action):
+        super().__init__()
+        self.bridge = bridge
+        self.request_id = request_id
+        self.action = action
 
+    def run(self):
+        if self.action == "approve":
+            result = self.bridge.approve_action(self.request_id)
+        else:
+            result = self.bridge.reject_action(self.request_id)
 
+        self.finished_action.emit(
+            self.request_id,
+            self.action,
+            result,
+        )
 class NiraChatWindow(QWidget):
     BG = "#111111"
     PAPER = "#F0EEE5"
@@ -127,7 +144,15 @@ class NiraChatWindow(QWidget):
         self.progress_timer = QTimer(self)
         self.progress_timer.setInterval(350)
         self.progress_timer.timeout.connect(self.update_progress)
+        self.approval_worker = None
+        self.active_approval_ids = set()
+
+        self.approval_timer = QTimer(self)
+        self.approval_timer.setInterval(1500)
+        self.approval_timer.timeout.connect(self.refresh_approvals)
         self.init_ui()
+        self.approval_timer.start()
+        self.refresh_approvals()
         self.worker = None
         self.response_started = False
 
@@ -245,6 +270,40 @@ class NiraChatWindow(QWidget):
             """
         )
         container_layout.addWidget(info_bar)
+
+        
+        # Approval panel
+        self.approval_panel = QFrame()
+        self.approval_panel.setStyleSheet(
+            f"""
+            QFrame {{
+                background: {self.BG};
+                border: none;
+                border-bottom: 2px solid {self.BORDER};
+            }}
+            """
+        )
+        self.approval_panel.setMaximumHeight(150)
+
+        self.approval_layout = QVBoxLayout(self.approval_panel)
+        self.approval_layout.setContentsMargins(12, 8, 12, 8)
+        self.approval_layout.setSpacing(6)
+
+        self.approval_title = QLabel("ACTION APPROVAL REQUIRED")
+        self.approval_title.setStyleSheet(
+            f"""
+            color: {self.ACCENT};
+            font-family: Consolas;
+            font-size: 11px;
+            font-weight: bold;
+            border: none;
+            """
+        )
+
+        self.approval_layout.addWidget(self.approval_title)
+        self.approval_panel.hide()
+
+        container_layout.addWidget(self.approval_panel)
 
         # Conversation display
         self.chat_display = QTextEdit()
@@ -383,6 +442,163 @@ class NiraChatWindow(QWidget):
             f'<p style="color:{self.ACCENT};">'
             f'<b>[CORE]</b> {safe_text}</p>'
         )
+
+    
+    def refresh_approvals(self):
+        if self.approval_worker is not None:
+            if self.approval_worker.isRunning():
+                return
+
+        try:
+            approvals = self.bridge.get_pending_approvals()
+        except Exception as exc:
+            print(f"[NIRA APPROVAL ERROR] {exc}", flush=True)
+            return
+
+        while self.approval_layout.count() > 1:
+            item = self.approval_layout.takeAt(1)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        if not approvals:
+            self.approval_panel.hide()
+            self.active_approval_ids.clear()
+            return
+
+        self.approval_panel.show()
+
+        for approval in approvals:
+            request_id = approval["request_id"]
+            tool_name = approval.get("tool_name", "Unknown tool")
+            reason = approval.get("reason", "No reason provided")
+            arguments = approval.get("arguments", {})
+
+            self.active_approval_ids.add(request_id)
+
+            details = QLabel(
+                f"TOOL: {tool_name}\n"
+                f"REASON: {reason}\n"
+                f"ARGUMENTS: {arguments}"
+            )
+            details.setWordWrap(True)
+            details.setStyleSheet(
+                f"""
+                color: {self.PAPER};
+                font-family: Consolas;
+                font-size: 10px;
+                border: none;
+                """
+            )
+
+            self.approval_layout.addWidget(details)
+
+            button_row = QHBoxLayout()
+
+            approve_btn = QPushButton("APPROVE")
+            reject_btn = QPushButton("REJECT")
+
+            for button in (approve_btn, reject_btn):
+                button.setFixedHeight(30)
+                button.setStyleSheet(
+                    f"""
+                    QPushButton {{
+                        background: {self.ACCENT};
+                        color: {self.INK};
+                        border: 1px solid {self.ACCENT};
+                        font-family: Consolas;
+                        font-weight: bold;
+                    }}
+                    QPushButton:hover {{
+                        background: {self.INK};
+                        color: {self.ACCENT};
+                    }}
+                    """
+                )
+
+            reject_btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: {self.BG};
+                    color: {self.PAPER};
+                    border: 1px solid {self.PAPER};
+                    font-family: Consolas;
+                    font-weight: bold;
+                }}
+                QPushButton:hover {{
+                    background: {self.PAPER};
+                    color: {self.INK};
+                }}
+                """
+            )
+
+            approve_btn.clicked.connect(
+                lambda checked=False, rid=request_id:
+                self.handle_approval(rid, "approve")
+            )
+
+            reject_btn.clicked.connect(
+                lambda checked=False, rid=request_id:
+                self.handle_approval(rid, "reject")
+            )
+
+            button_row.addWidget(approve_btn)
+            button_row.addWidget(reject_btn)
+
+            self.approval_layout.addLayout(button_row)
+
+    def handle_approval(self, request_id, action):
+        if self.approval_worker is not None:
+            if self.approval_worker.isRunning():
+                return
+
+        self.approval_panel.setEnabled(False)
+        self.set_progress("APPROVAL PROCESSING")
+
+        self.approval_worker = ApprovalWorker(
+            self.bridge,
+            request_id,
+            action,
+        )
+
+        self.approval_worker.finished_action.connect(
+            self.handle_approval_finished
+        )
+
+        self.approval_worker.start()
+
+    def handle_approval_finished(self, request_id, action, result):
+        if self.approval_worker is not None:
+            self.approval_worker.wait()
+
+        self.approval_panel.setEnabled(True)
+
+        if result.get("waiting_for_approval"):
+            self.append_system_msg(
+                "Another action requires your approval."
+            )
+
+        elif result.get("success"):
+            message = (
+                result.get("message")
+                or (
+                    "Action approved."
+                    if action == "approve"
+                    else "Action rejected."
+                )
+            )
+            self.append_system_msg(message)
+
+        else:
+            self.append_system_msg(
+                f"Approval operation failed: "
+                f"{result.get('error', 'Unknown error')}"
+            )
+
+        self.approval_worker = None
+        self.set_progress("READY")
+        self.refresh_approvals()
+
 
     def send_message(self):
         user_text = self.input_field.text().strip()
@@ -573,6 +789,20 @@ class NiraChatWindow(QWidget):
             )
             event.ignore()
             return
+                
+        if (
+            self.approval_worker is not None
+            and self.approval_worker.isRunning()
+        ):
+            print(
+                "[NIRA] An approval action is still processing. "
+                "Wait before closing.",
+                flush=True,
+            )
+            event.ignore()
+            return
+
+        self.approval_timer.stop()
 
         event.accept()
 

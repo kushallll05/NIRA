@@ -172,3 +172,68 @@ def test_action_resolver_uses_tool_selector() -> None:
     assert result.action is not None
     assert result.action.tool_name == "browser.open"
     assert result.action is step.action
+
+
+def test_action_resolver_resolves_select_youtube_in_browser_navigation() -> None:
+    resolver = ActionResolver(create_registry())
+    step = PlanStep(description="Select 'YouTube' in browser navigation")
+    result = resolver.resolve(step)
+
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.open"
+    assert result.action.arguments["url"] == "https://www.youtube.com/"
+
+
+def test_action_resolver_resolves_google_navigation() -> None:
+    resolver = ActionResolver(create_registry())
+    step = PlanStep(description="Open Google")
+    result = resolver.resolve(step)
+
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.open"
+    assert result.action.arguments["url"] == "https://www.google.com/"
+
+
+def test_action_resolver_resolves_youtube_search() -> None:
+    resolver = ActionResolver(create_registry())
+    step = PlanStep(description="Search for Python tutorials on YouTube")
+    result = resolver.resolve(step)
+
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.open"
+    assert "youtube.com/results" in result.action.arguments["url"]
+    assert "Python+tutorials" in result.action.arguments["url"]
+
+
+def test_action_resolver_handles_leading_punctuation() -> None:
+    resolver = ActionResolver(create_registry())
+    step = PlanStep(description="- Search for Python tutorials")
+    result = resolver.resolve(step)
+
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.search"
+    assert result.action.arguments["query"] == "Python tutorials"
+
+
+def test_action_resolver_resolves_youtube_search_variants() -> None:
+    resolver = ActionResolver(create_registry())
+
+    queries = [
+        ("YouTube search lo-fi music", "lo-fi+music"),
+        ("Search YouTube for cat videos", "cat+videos"),
+        ("Search python on YouTube", "python"),
+        ("Open YouTube search for jazz", "jazz"),
+    ]
+
+    for instruction, expected_param in queries:
+        step = PlanStep(description=instruction)
+        result = resolver.resolve(step)
+        assert result.success is True
+        assert result.action is not None
+        assert result.action.tool_name == "browser.open"
+        assert "youtube.com/results?search_query=" in result.action.arguments["url"]
+        assert expected_param in result.action.arguments["url"]

@@ -56,7 +56,7 @@ from memory.formation import MemoryFormation
 from guardian.watchdog import NiraGuardian
 from tools.hash_tool import GenerateHashTool
 
-
+from threading import Condition
 class NiraCore:
     def __init__(
         self,
@@ -65,6 +65,13 @@ class NiraCore:
     ) -> None:
         self.identity = NiraIdentity()
         self.events = EventBus()
+        self._execution_condition = Condition()
+        self._execution_results: dict[str, dict] = {}
+
+        self.events.subscribe(
+            "autonomy.execution_completed",
+            self._handle_execution_completed,
+        )
 
         self.state_store = StateStore()
         self.state = NiraState()
@@ -258,6 +265,36 @@ class NiraCore:
         self.tool_executor.emergency_stop_check = lambda: self.guardian.emergency_stop_triggered
         self.tool_executor.events = self.events
 
+    def _handle_execution_completed(self, event: NiraEvent) -> None:
+        """Store execution results and notify waiting chat workers."""
+
+        goal_id = event.data.get("goal_id")
+
+        if not goal_id:
+            return
+
+        with self._execution_condition:
+            self._execution_results[goal_id] = dict(event.data)
+            self._execution_condition.notify_all()
+
+
+    def wait_for_goal_execution(
+        self,
+        goal_id: str,
+        timeout: float = 30.0,
+    ) -> dict | None:
+        """Wait for a specific goal's execution result."""
+
+        with self._execution_condition:
+            completed = self._execution_condition.wait_for(
+                lambda: goal_id in self._execution_results,
+                timeout=timeout,
+            )
+
+            if not completed:
+                return None
+
+            return self._execution_results.pop(goal_id)
 
     def _persist_state(self, event: NiraEvent) -> None:
         self.state_store.save(self.state.snapshot())
@@ -397,6 +434,42 @@ class NiraCore:
             plan.status = "failed"
 
         return result
+
+    def _respond_to_action(self, user_input: str, goal) -> str:
+        """Generate a response from the actual autonomous execution result."""
+
+        result = self.wait_for_goal_execution(
+            goal.goal_id,
+            timeout=60.0,
+        )
+
+        if result is None:
+            response = (
+                f"I'm still working on '{goal.title}'. "
+                "I haven't received a verified result yet."
+            )
+
+        elif result.get("waiting_for_approval"):
+            response = (
+                f"'{goal.title}' needs your approval before I continue."
+            )
+
+        elif result.get("success"):
+            response = f"Done. '{goal.title}' completed successfully."
+
+        else:
+            response = f"I couldn't complete '{goal.title}'."
+
+            failed_step = result.get("failed_step")
+            if failed_step:
+                response += f" The failed step was: {failed_step}"
+
+        self.conversation.add_user_message(user_input)
+        self.conversation.add_assistant_message(response)
+        self.memory_formation.process(user_input)
+
+        return response
+    
     def chat(self, user_input: str) -> str:
         """
         Hold a conversation with Nira.
@@ -451,7 +524,6 @@ class NiraCore:
 
         # 3. Generate the conversational response.
         response = self.cognitive_engine.respond(user_input)
-
         self.events.publish(
             NiraEvent(
                 name="conversation.assistant_message",
@@ -512,9 +584,14 @@ class NiraCore:
                 )
             )
 
-        response = self.cognitive_engine.respond_stream(
-            user_input, on_token
-        )
+        if created_goal is not None:
+            response = self._respond_to_action(user_input, created_goal)
+            on_token(response)
+        else:
+            response = self.cognitive_engine.respond_stream(
+                user_input,
+                on_token,
+            )
 
         self.events.publish(
             NiraEvent(

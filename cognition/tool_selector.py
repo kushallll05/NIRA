@@ -1,6 +1,9 @@
+
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote_plus
 
 from cognition.model import LanguageModel
 from tools.action import Action
@@ -16,9 +19,10 @@ class ToolSelection:
 
 class ToolSelector:
     """
-    Converts Nira's intended action into a structured tool action.
+    Converts intended actions into structured tool actions.
 
-    It selects a tool but does not execute it.
+    Uses deterministic routing for predictable browser commands
+    and the language model for other tool selections.
     """
 
     def __init__(
@@ -29,15 +33,18 @@ class ToolSelector:
         self.model = model
         self.registry = registry
 
-    def select(
-        self,
-        instruction: str,
-    ) -> ToolSelection:
-        if not instruction.strip():
+    def select(self, instruction: str) -> ToolSelection:
+        cleaned = re.sub(r"^[\W_]+", "", instruction.strip())
+        if not cleaned:
             return ToolSelection(
                 success=False,
                 error="Instruction cannot be empty.",
             )
+
+        deterministic = self._select_deterministic_action(cleaned, instruction)
+
+        if deterministic is not None:
+            return deterministic
 
         prompt = self._build_prompt(instruction)
 
@@ -49,6 +56,154 @@ class ToolSelector:
         return self._parse_response(
             instruction=instruction,
             response=response,
+        )
+
+    def _select_youtube_action(
+        self,
+        instruction: str,
+    ) -> ToolSelection | None:
+        """Resolve common YouTube commands without model generation."""
+        cleaned = re.sub(r"^[\W_]+", "", instruction.strip())
+        return self._select_deterministic_action(cleaned, instruction)
+
+    def _select_deterministic_action(
+        self,
+        cleaned: str,
+        instruction: str,
+    ) -> ToolSelection | None:
+        """Resolve common browser navigation and search commands."""
+
+        text = cleaned.rstrip(".!?")
+        lowered = text.lower()
+
+        # YouTube Navigation
+        youtube_open_patterns = (
+            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?youtube(?:['\"])?(?:\s+website)?(?:\s+(?:in|using)\s+browser\s+navigation)?$",
+        )
+
+        if any(re.match(pattern, lowered) for pattern in youtube_open_patterns):
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            return self._build_action(
+                instruction=instruction,
+                tool_name=tool_name,
+                arguments={
+                    "url": "https://www.youtube.com/",
+                },
+            )
+
+        # YouTube Search
+        youtube_search_patterns = (
+            r"^(?:please\s+)?search\s+(?:on\s+)?youtube\s+for\s+(.+)$",
+            r"^(?:please\s+)?search\s+(?:for\s+)?(.+?)\s+on\s+youtube$",
+            r"^(?:please\s+)?find\s+(.+?)\s+on\s+youtube$",
+            r"^(?:please\s+)?(?:youtube\s+search\s+(?:for\s+)?|search\s+youtube\s+(?:for\s+)?)(.+)$",
+            r"^(?:please\s+)?open\s+youtube\s+(?:and|then)\s+search\s+(?:for\s+)?(.+)$",
+            r"^(?:please\s+)?open\s+youtube\s+search\s+(?:for\s+)?(.+)$",
+        )
+
+        for pattern in youtube_search_patterns:
+            match = re.match(pattern, text, flags=re.IGNORECASE)
+
+            if match:
+                query = match.group(1).strip()
+
+                if not query:
+                    return ToolSelection(
+                        success=False,
+                        error="YouTube search query cannot be empty.",
+                    )
+
+                url = (
+                    "https://www.youtube.com/results?search_query="
+                    + quote_plus(query)
+                )
+
+                tool_name = (
+                    "browser.open"
+                    if self.registry.has("browser.open")
+                    else "browser.navigate"
+                )
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments={"url": url},
+                )
+
+        # Google Navigation
+        google_open_patterns = (
+            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?google(?:['\"])?(?:\s+website)?(?:\s+(?:in|using)\s+browser\s+navigation)?$",
+        )
+
+        if any(re.match(pattern, lowered) for pattern in google_open_patterns):
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            return self._build_action(
+                instruction=instruction,
+                tool_name=tool_name,
+                arguments={
+                    "url": "https://www.google.com/",
+                },
+            )
+
+        # Direct URL Navigation
+        url_match = re.match(
+            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to)\s+(https?://\S+)$",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if url_match:
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            return self._build_action(
+                instruction=instruction,
+                tool_name=tool_name,
+                arguments={"url": url_match.group(1)},
+            )
+
+        return None
+
+    def _build_action(
+        self,
+        instruction: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+    ) -> ToolSelection:
+        """Validate and construct a tool action."""
+
+        if not self.registry.has(tool_name):
+            return ToolSelection(
+                success=False,
+                error=f"Required tool is not registered: {tool_name}",
+            )
+
+        argument_error = self._validate_arguments(
+            tool_name,
+            arguments,
+        )
+
+        if argument_error:
+            return ToolSelection(
+                success=False,
+                error=argument_error,
+            )
+
+        return ToolSelection(
+            success=True,
+            action=Action(
+                tool_name=tool_name,
+                arguments=arguments,
+                description=instruction,
+            ),
         )
 
     def _build_prompt(self, instruction: str) -> str:
@@ -69,10 +224,16 @@ class ToolSelector:
     ) -> ToolSelection:
         try:
             data = json.loads(response)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, TypeError):
             return ToolSelection(
                 success=False,
                 error="Tool selector returned invalid JSON.",
+            )
+
+        if not isinstance(data, dict):
+            return ToolSelection(
+                success=False,
+                error="Tool selector response must be a JSON object.",
             )
 
         tool_name = data.get("tool_name")
@@ -89,6 +250,20 @@ class ToolSelector:
                 success=False,
                 error="Tool arguments must be an object.",
             )
+
+        # Do not navigate to unrelated websites when asked to search
+        search_match = re.match(
+            r"^(?:please\s+)?search\s+(?:the\s+web\s+)?for\s+(.+)$",
+            instruction.strip(),
+            flags=re.IGNORECASE,
+        )
+        if (
+            search_match
+            and tool_name in ("browser.open", "browser.navigate")
+            and self.registry.has("browser.search")
+        ):
+            tool_name = "browser.search"
+            arguments = {"query": search_match.group(1).strip()}
 
         if not self.registry.has(tool_name):
             return ToolSelection(
@@ -107,17 +282,15 @@ class ToolSelector:
                 error=argument_error,
             )
 
-        action = Action(
-            tool_name=tool_name,
-            arguments=arguments,
-            description=instruction,
-        )
-
         return ToolSelection(
             success=True,
-            action=action,
+            action=Action(
+                tool_name=tool_name,
+                arguments=arguments,
+                description=instruction,
+            ),
         )
-    
+
     def _validate_arguments(
         self,
         tool_name: str,

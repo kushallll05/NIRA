@@ -81,4 +81,60 @@ def test_nira_core_add_goal() -> None:
 
     assert goal.title == "Test Goal"
     assert goal.priority == 8
-    assert nira.runtime.goals.get_goal(goal.goal_id) is goal
+    assert nira.runtime.goals.get_goal(goal.goal_id) is goal
+
+
+def test_nira_core_chat_non_blocking(tmp_path) -> None:
+    from memory.store import MemoryStore
+
+    class ChatModel(LanguageModel):
+        def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+            return "Opening YouTube for you."
+
+    store = MemoryStore(database_path=str(tmp_path / "test_chat_nb.db"))
+    nira = NiraCore(model=ChatModel(), memory_store=store)
+
+    # chat() creates the goal non-blockingly and returns conversational response
+    response = nira.chat("open YouTube")
+    assert response == "Opening YouTube for you."
+    goals = nira.runtime.goals.list_goals()
+    assert len(goals) == 1
+    assert "YouTube" in goals[0].title
+
+
+def test_nira_core_chat_stream_execution_aware(tmp_path) -> None:
+    import threading
+    from memory.store import MemoryStore
+    from core.events.event import NiraEvent
+
+    class ChatModel(LanguageModel):
+        def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+            return "Opening YouTube for you."
+
+    store = MemoryStore(database_path=str(tmp_path / "test_chat_stream.db"))
+    nira = NiraCore(model=ChatModel(), memory_store=store)
+
+    tokens = []
+
+    def publish_done():
+        goals = nira.runtime.goals.list_goals()
+        if goals:
+            nira.events.publish(
+                NiraEvent(
+                    name="autonomy.execution_completed",
+                    data={
+                        "goal_id": goals[0].goal_id,
+                        "success": True,
+                    },
+                )
+            )
+
+    timer = threading.Timer(0.05, publish_done)
+    timer.start()
+
+    try:
+        response = nira.chat_stream("open YouTube", on_token=tokens.append)
+        assert "completed successfully" in response
+        assert len(tokens) > 0
+    finally:
+        timer.cancel()

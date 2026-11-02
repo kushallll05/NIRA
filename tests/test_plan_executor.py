@@ -205,3 +205,144 @@ def test_plan_executor_uses_tool_selector() -> None:
     assert plan.steps[0].action is not None
     assert plan.steps[0].action.tool_name == "browser.open"
     assert plan.steps[0].status == "completed"
+
+
+def test_plan_executor_verified_success_not_failed_by_redundant_step() -> None:
+    class VerifiedYouTubeOpenTool(Tool):
+        name = "browser.open"
+
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message="Opened https://www.youtube.com/",
+                data={
+                    "url": "https://www.youtube.com/",
+                    "title": "YouTube",
+                },
+                verified=True,
+            )
+
+    registry = ToolRegistry()
+    registry.register(VerifiedYouTubeOpenTool())
+
+    class FailingFollowupResolver:
+        def __init__(self, reg):
+            self.registry = reg
+
+        def resolve(self, step):
+            if "open" in step.description.lower():
+                action = Action(
+                    tool_name="browser.open",
+                    arguments={"url": "https://www.youtube.com/"},
+                    description=step.description,
+                )
+                step.attach_action(action)
+                from autonomy.action_resolver import ActionResolution
+                return ActionResolution(success=True, action=action)
+            from autonomy.action_resolver import ActionResolution
+            return ActionResolution(
+                success=False,
+                error="Could not resolve follow-up navigation element",
+            )
+
+    action_runner = ActionRunner(
+        resolver=FailingFollowupResolver(registry),
+        executor=ToolExecutor(registry),
+    )
+    executor = PlanExecutor(action_runner=action_runner)
+
+    plan = Plan(
+        goal_id="goal-verified-youtube",
+        steps=[
+            PlanStep(description="Open YouTube"),
+            PlanStep(description="Select 'YouTube' in browser navigation"),
+        ],
+    )
+
+    result = executor.execute(plan)
+
+    assert result.success is True
+    assert plan.status == "completed"
+    assert result.last_result is not None
+    assert result.last_result.verified is True
+    assert "youtube.com" in result.last_result.data["url"]
+
+
+def test_plan_executor_genuine_failure_still_fails() -> None:
+    class FailingOpenTool(Tool):
+        name = "browser.open"
+
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Network connection timed out.",
+                verified=False,
+            )
+
+    registry = ToolRegistry()
+    registry.register(FailingOpenTool())
+
+    resolver = ActionResolver(registry)
+    action_runner = ActionRunner(
+        resolver=resolver,
+        executor=ToolExecutor(registry),
+    )
+    executor = PlanExecutor(action_runner=action_runner)
+
+    plan = Plan(
+        goal_id="goal-failing-open",
+        steps=[
+            PlanStep(description="Open the browser"),
+        ],
+    )
+
+    result = executor.execute(plan)
+
+    assert result.success is False
+    assert plan.status == "failed"
+    assert result.failed_step is plan.steps[0]
+
+
+def test_redundant_step_not_executed_after_outcome_verified() -> None:
+    from autonomy.action_runner import ActionRunResult
+
+    class TrackingRunner:
+        def __init__(self):
+            self.executed_steps: list[str] = []
+
+        def run(self, step: PlanStep):
+            self.executed_steps.append(step.description)
+            return ActionRunResult(
+                success=True,
+                result=ToolResult(
+                    success=True,
+                    tool_name="browser.open",
+                    message="Opened https://www.youtube.com/",
+                    data={"url": "https://www.youtube.com/", "title": "YouTube"},
+                    verified=True,
+                ),
+            )
+
+    tracking_runner = TrackingRunner()
+    executor = PlanExecutor(action_runner=tracking_runner)
+
+    plan = Plan(
+        goal_id="goal-redundant-steps",
+        steps=[
+            PlanStep(description="Open YouTube"),
+            PlanStep(description="Select 'YouTube' in browser navigation"),
+            PlanStep(description="Click YouTube app icon"),
+        ],
+    )
+
+    result = executor.execute(plan)
+
+    assert result.success is True
+    assert plan.status == "completed"
+    # Step 1 was executed; steps 2 and 3 were skipped as redundant follow-ups
+    assert tracking_runner.executed_steps == ["Open YouTube"]
+    assert plan.steps[0].status == "completed"
+    assert plan.steps[1].status == "completed"
+    assert plan.steps[2].status == "completed"

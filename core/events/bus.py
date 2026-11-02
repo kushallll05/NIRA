@@ -1,52 +1,54 @@
+
 from collections import deque
 from collections.abc import Callable
+from threading import Lock
 
 from core.events.event import NiraEvent
-
-from collections import deque
 
 
 EventHandler = Callable[[NiraEvent], None]
 
 
 class EventBus:
+    """Thread-safe event bus for Nira."""
+
     def __init__(self) -> None:
         self._handlers: dict[str, list[EventHandler]] = {}
         self._pending_events: deque[NiraEvent] = deque()
         self._history: deque[NiraEvent] = deque(maxlen=100)
+        self._lock = Lock()
 
     def subscribe(
         self,
         event_name: str,
         handler: EventHandler,
     ) -> None:
-        self._handlers.setdefault(event_name, []).append(handler)
+        with self._lock:
+            self._handlers.setdefault(event_name, []).append(handler)
 
-    
     def publish(self, event: NiraEvent) -> None:
-        self._history.append(event)
+        with self._lock:
+            self._history.append(event)
+            handlers = tuple(self._handlers.get(event.name, ()))
 
-        handlers = tuple(self._handlers.get(event.name, ()))
+        # Invoke handlers outside the lock to avoid deadlocks.
         for handler in handlers:
             handler(event)
 
-
     def enqueue(self, event: NiraEvent) -> None:
-        """
-        Add an event to the runtime's pending event queue.
-        """
-        self._pending_events.append(event)
+        with self._lock:
+            self._pending_events.append(event)
 
     def process_pending(self) -> int:
-        """
-        Process all events currently waiting in the queue.
-
-        Returns the number of events processed.
-        """
         processed = 0
 
-        while self._pending_events:
-            event = self._pending_events.popleft()
+        while True:
+            with self._lock:
+                if not self._pending_events:
+                    break
+
+                event = self._pending_events.popleft()
+
             self.publish(event)
             processed += 1
 
@@ -54,8 +56,10 @@ class EventBus:
 
     @property
     def pending_count(self) -> int:
-        """Return the number of events waiting to be processed."""
-        return len(self._pending_events)
+        with self._lock:
+            return len(self._pending_events)
+
     @property
     def history(self) -> tuple[NiraEvent, ...]:
-        return tuple(self._history)
+        with self._lock:
+            return tuple(self._history)

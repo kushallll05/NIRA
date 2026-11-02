@@ -200,3 +200,95 @@ def test_tool_selector_allows_optional_argument() -> None:
     assert result.action is not None
     assert result.action.tool_name == "browser.new_tab"
     assert result.action.arguments == {}
+
+
+def test_tool_selector_resolves_select_youtube_in_browser_navigation() -> None:
+    class FakeOpenTool(Tool):
+        name = "browser.open"
+        description = "Open a webpage."
+        risk_level = "controlled"
+        argument_schema = {"url": "string"}
+
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    registry = ToolRegistry()
+    registry.register(FakeOpenTool())
+    selector = ToolSelector(FakeModel(""), registry)
+
+    result = selector.select("Select 'YouTube' in browser navigation")
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.open"
+    assert result.action.arguments["url"] == "https://www.youtube.com/"
+
+
+def test_tool_selector_resolves_google_navigation() -> None:
+    class FakeOpenTool(Tool):
+        name = "browser.open"
+        description = "Open a webpage."
+        risk_level = "controlled"
+        argument_schema = {"url": "string"}
+
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    registry = ToolRegistry()
+    registry.register(FakeOpenTool())
+    selector = ToolSelector(FakeModel(""), registry)
+
+    result = selector.select("Open Google")
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.open"
+    assert result.action.arguments["url"] == "https://www.google.com/"
+
+
+def test_tool_selector_resolves_youtube_search() -> None:
+    class FakeOpenTool(Tool):
+        name = "browser.open"
+        description = "Open a webpage."
+        risk_level = "controlled"
+        argument_schema = {"url": "string"}
+
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    registry = ToolRegistry()
+    registry.register(FakeOpenTool())
+    selector = ToolSelector(FakeModel(""), registry)
+
+    result = selector.select("Search for Python tutorials on YouTube")
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.open"
+    assert "youtube.com/results" in result.action.arguments["url"]
+    assert "Python+tutorials" in result.action.arguments["url"]
+
+
+def test_tool_selector_prevents_navigation_to_unrelated_website_for_search() -> None:
+    class FakeOpenTool(Tool):
+        name = "browser.open"
+        description = "Open a webpage."
+        risk_level = "controlled"
+        argument_schema = {"url": "string"}
+
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    registry = ToolRegistry()
+    registry.register(FakeTool())
+    registry.register(FakeOpenTool())
+
+    # Model erroneously returns python.org navigation for search
+    model = FakeModel(
+        '{"tool_name": "browser.open", '
+        '"arguments": {"url": "https://www.python.org"}}'
+    )
+    selector = ToolSelector(model, registry)
+
+    result = selector.select("Search for Python tutorials")
+    assert result.success is True
+    assert result.action is not None
+    assert result.action.tool_name == "browser.search"
+    assert result.action.arguments["query"] == "Python tutorials"

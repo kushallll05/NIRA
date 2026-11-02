@@ -99,6 +99,14 @@ class NiraInternalLoop:
 
             # Approval is a paused state, not an execution failure.
             if execution_result.waiting_for_approval:
+                if self.events is not None:
+                    self.events.publish(
+                        NiraEvent(
+                            name="autonomy.execution_completed",
+                            data=self.last_action_feedback.copy(),
+                        )
+                    )
+
                 return InternalCycleResult(
                     observed=observed,
                     state_updated=state_updated,
@@ -145,6 +153,15 @@ class NiraInternalLoop:
                         and recovery_result.new_plan is not None
                     ):
                         plan = recovery_result.new_plan
+
+            if not execution_result.success:
+                if (
+                    recovery_result is None
+                    or not recovery_result.recovered
+                    or recovery_result.action == "stop"
+                ):
+                    if goal is not None:
+                        goal.status = "failed"
 
         return InternalCycleResult(
             observed=observed,
@@ -222,7 +239,10 @@ class NiraInternalLoop:
             return None, False
 
         if goal.active_plan is not None:
-            return goal.active_plan, False
+            if goal.active_plan.has_failed_step and goal.active_plan.status == "failed":
+                goal.active_plan = None
+            else:
+                return goal.active_plan, False
 
         if self.planner is None:
             return None, False

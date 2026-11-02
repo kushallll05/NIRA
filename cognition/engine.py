@@ -1,4 +1,6 @@
 
+import re
+
 from cognition.context import Context
 from cognition.intent import Intent
 from cognition.model import LanguageModel
@@ -319,22 +321,35 @@ class CognitiveEngine:
     def understand_intent(self, user_input: str) -> Intent:
         """Classify user intent using rule-based keyword matching."""
 
-        text = user_input.strip()
+        text = re.sub(r"^[\W_]+", "", user_input.strip())
         lowered = text.lower()
 
-        for prefix in (
+        
+        prefixes = (
+            "hey nira, ",
+            "hey nira ",
             "can you ",
+            "can u ",
+            "can uh ",
             "could you ",
+            "could u ",
+            "would you ",
             "please ",
             "nira, ",
             "nira ",
-            "hey nira, ",
-            "hey nira ",
-        ):
-            if lowered.startswith(prefix):
-                lowered = lowered[len(prefix):]
-                text = text[len(prefix):]
+        )
+
+        while True:
+            matched_prefix = next(
+                (prefix for prefix in prefixes if lowered.startswith(prefix)),
+                None,
+            )
+
+            if matched_prefix is None:
                 break
+
+            lowered = re.sub(r"^[\W_]+", "", lowered[len(matched_prefix):].strip())
+            text = re.sub(r"^[\W_]+", "", text[len(matched_prefix):].strip())
 
         matched_verb = ""
 
@@ -352,12 +367,18 @@ class CognitiveEngine:
             )
 
         remainder = text[len(matched_verb):].strip()
-        action_type = "search"
+        search_verbs = ("search", "find", "look up", "look for")
 
-        if any(keyword in lowered for keyword in _BROWSE_KEYWORDS):
+        if matched_verb in search_verbs:
+            action_type = "search"
+            if any(keyword in lowered for keyword in _SYSTEM_KEYWORDS):
+                action_type = "system"
+        elif any(keyword in lowered for keyword in _BROWSE_KEYWORDS):
             action_type = "browse"
         elif any(keyword in lowered for keyword in _SYSTEM_KEYWORDS):
             action_type = "system"
+        else:
+            action_type = "search"
 
         verb_display = matched_verb.capitalize()
         goal_title = (

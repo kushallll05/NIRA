@@ -1,7 +1,6 @@
 
-from threading import Event
+from threading import Event, Thread, current_thread, Lock
 from time import monotonic
-from threading import Event, Thread, current_thread
 
 from autonomy.evaluation import EvaluationEngine
 from autonomy.goals import GoalManager
@@ -19,8 +18,7 @@ class NiraRuntime:
     """
     Nira's continuous internal heartbeat.
 
-    The runtime coordinates recurring internal processing.
-    Individual systems remain responsible for their own logic.
+    Heartbeat processing and autonomous execution run independently.
     """
 
     def __init__(
@@ -37,7 +35,7 @@ class NiraRuntime:
 
         self.events = events
         self.tick_interval = tick_interval
-        self._thread: Thread | None = None
+
         self.goals = GoalManager()
 
         self.planner = planner
@@ -59,6 +57,12 @@ class NiraRuntime:
         self._tick_count = 0
         self._started_at: float | None = None
 
+        self._thread: Thread | None = None
+        self._autonomy_thread: Thread | None = None
+
+        self._autonomy_lock = Lock()
+        self._next_autonomy_time = 0.0
+
     @property
     def is_running(self) -> bool:
         return self._running
@@ -74,8 +78,16 @@ class NiraRuntime:
 
         return max(0.0, monotonic() - self._started_at)
 
+    @property
+    def is_autonomy_running(self) -> bool:
+        with self._autonomy_lock:
+            return (
+                self._autonomy_thread is not None
+                and self._autonomy_thread.is_alive()
+            )
+
     def start(self) -> None:
-        """Start the runtime in a background thread."""
+        """Start the heartbeat runtime."""
         if self._running:
             return
 
@@ -83,26 +95,31 @@ class NiraRuntime:
         self._stop_event.clear()
         self._tick_count = 0
         self._started_at = monotonic()
+        self._next_autonomy_time = 0.0
 
         self._thread = Thread(
             target=self._run_loop_safe,
             name="NiraRuntime",
             daemon=True,
         )
+
         self._thread.start()
         print("Runtime: STARTED")
 
     def _run_loop_safe(self) -> None:
         try:
             self._run_loop()
+
         except Exception as exc:
-            print(f"Runtime error: {exc}")
+            print(f"Runtime error: {exc}", flush=True)
+
         finally:
             self._running = False
             self._started_at = None
-            print("Runtime: STOPPED")
+            print("Runtime: STOPPED", flush=True)
+
     def _run_loop(self) -> None:
-        """Continuously process Nira's internal cycles."""
+        """Keep heartbeat processing independent of autonomy."""
 
         while not self._stop_event.is_set():
             self._tick()
@@ -111,35 +128,102 @@ class NiraRuntime:
                 self._wait_for_next_tick()
 
     def _tick(self) -> None:
-        """
-        Process queued events, publish a runtime tick,
-        and execute one internal autonomy cycle.
-        """
+        """Publish heartbeat and schedule autonomous work."""
 
         self._tick_count += 1
 
-        self.events.process_pending()
+        try:
+            self.events.process_pending()
 
-        self.events.publish(
-            NiraEvent(
-                name=RUNTIME_TICK,
-                data={"tick": self._tick_count},
+            self.events.publish(
+                NiraEvent(
+                    name=RUNTIME_TICK,
+                    data={"tick": self._tick_count},
+                )
             )
-        )
 
-        self.internal_loop.run_cycle()
+        except Exception as exc:
+            print(
+                f"[Runtime] Event processing error: {exc}",
+                flush=True,
+            )
+
+        self._start_autonomy_worker()
+
+    def _start_autonomy_worker(self) -> None:
+        """Start one autonomous cycle if the previous cycle has finished."""
+
+        if self._stop_event.is_set():
+            return
+
+        if monotonic() < self._next_autonomy_time:
+            return
+
+        with self._autonomy_lock:
+            if self._autonomy_thread is not None:
+                if self._autonomy_thread.is_alive():
+                    return
+
+            worker = Thread(
+                target=self._run_autonomy_cycle,
+                name="NiraAutonomy",
+                daemon=True,
+            )
+
+            self._autonomy_thread = worker
+            worker.start()
+
+    def _run_autonomy_cycle(self) -> None:
+        """Run autonomy separately from heartbeat processing."""
+
+        try:
+            if self._stop_event.is_set():
+                return
+
+            self.internal_loop.run_cycle()
+
+            # Allow the next cycle to start on a later heartbeat.
+            self._next_autonomy_time = monotonic()
+
+        except Exception as exc:
+            print(
+                f"[Nira Autonomy] Cycle failed: {exc}",
+                flush=True,
+            )
+
+            # Avoid repeatedly sending a failing goal to the model.
+            self._next_autonomy_time = monotonic() + 2.0
 
     def _wait_for_next_tick(self) -> None:
-        """Wait interruptibly before the next cycle."""
-
         self._stop_event.wait(self.tick_interval)
 
     def stop(self) -> None:
-        """Request runtime shutdown and wait for its thread."""
+        """Request shutdown and wait for runtime workers."""
+
         self._stop_event.set()
 
-        thread = self._thread
-        if thread is not None and thread is not current_thread():
-            thread.join(timeout=5)
+        runtime_thread = self._thread
+
+        if (
+            runtime_thread is not None
+            and runtime_thread is not current_thread()
+        ):
+            runtime_thread.join(timeout=5)
+
+        with self._autonomy_lock:
+            autonomy_thread = self._autonomy_thread
+
+        if (
+            autonomy_thread is not None
+            and autonomy_thread is not current_thread()
+        ):
+            autonomy_thread.join(timeout=5)
+
+            if autonomy_thread.is_alive():
+                print(
+                    "[Runtime] Autonomy worker is still finishing.",
+                    flush=True,
+                )
 
         self._thread = None
+        self._running = False
