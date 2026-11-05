@@ -1,6 +1,7 @@
 
 from html import escape
 from voice.controller import VoiceController
+from voice.pipeline import ConcurrentSpeechPipeline, clean_text_for_speech
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -42,40 +43,27 @@ class ChatWorker(QThread):
     speech_chunk_ready = pyqtSignal(str)
     finished_response = pyqtSignal(dict)
 
-    def __init__(self, bridge, user_text):
+    def __init__(self, bridge, user_text, speech_pipeline=None):
         super().__init__()
         self.bridge = bridge
         self.user_text = user_text
+        self.speech_pipeline = speech_pipeline
         self.speech_buffer = ""
         self.speech_enabled = True
-
-    def _emit_speakable_chunks(self, token):
-        self.speech_buffer += token
-
-        while True:
-            match = re.search(r"(?<=[.!?])\s+", self.speech_buffer)
-            if not match:
-                break
-
-            chunk = self.speech_buffer[:match.end()].strip()
-            self.speech_buffer = self.speech_buffer[match.end():]
-
-            if chunk:
-                self.speech_chunk_ready.emit(chunk)
 
     def run(self):
         def on_token(token):
             self.token_received.emit(token)
-            self._emit_speakable_chunks(token)
+            if self.speech_pipeline is not None:
+                self.speech_pipeline.add_token(token)
 
         result = self.bridge.process_command_stream(
             self.user_text,
             on_token,
         )
 
-        remaining = self.speech_buffer.strip()
-        if remaining:
-            self.speech_chunk_ready.emit(remaining)
+        if self.speech_pipeline is not None:
+            self.speech_pipeline.finish_text()
 
         self.finished_response.emit(result)
 
@@ -134,6 +122,7 @@ class NiraChatWindow(QWidget):
         self.speech_queue = []
         self.speech_queue_active = False
         self.speech_worker = None
+        self.speech_pipeline = None
         self.speech_controller = VoiceController(
             chat_handler=lambda _text: "",
             load_whisper=False,
@@ -150,11 +139,14 @@ class NiraChatWindow(QWidget):
         self.approval_timer = QTimer(self)
         self.approval_timer.setInterval(1500)
         self.approval_timer.timeout.connect(self.refresh_approvals)
+        self._rendered_messages = set()
+        self._processed_event_ids = set()
         self.init_ui()
         self.approval_timer.start()
         self.refresh_approvals()
         self.worker = None
         self.response_started = False
+        self._subscribe_events()
 
     def init_ui(self):
         self.setWindowTitle("NIRA // INTELLIGENCE CORE")
@@ -435,6 +427,11 @@ class NiraChatWindow(QWidget):
         self.append_system_msg(
             "Neural bridge initialized. Local model ready."
         )
+        self.load_conversation_history()
+
+    def scroll_to_bottom(self):
+        scrollbar = self.chat_display.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
 
     def append_system_msg(self, text):
         safe_text = escape(str(text))
@@ -442,6 +439,88 @@ class NiraChatWindow(QWidget):
             f'<p style="color:{self.ACCENT};">'
             f'<b>[CORE]</b> {safe_text}</p>'
         )
+        self.scroll_to_bottom()
+
+    def load_conversation_history(self):
+        if hasattr(self.bridge, "get_conversation_history"):
+            messages = self.bridge.get_conversation_history()
+        else:
+            conversation = getattr(getattr(self.bridge, "core", None), "conversation", None)
+            messages = conversation.get_messages() if conversation else []
+        if not messages:
+            return
+        for msg in messages:
+            msg_key = (msg.role, msg.content, getattr(msg, "timestamp", None))
+            if msg_key in self._rendered_messages:
+                continue
+            self._rendered_messages.add(msg_key)
+
+            if msg.role == "user":
+                self.chat_display.append(
+                    f'<p style="color:{self.ACCENT};">'
+                    f'<b>YOU /</b> {escape(msg.content)}</p>'
+                )
+            elif msg.role == "assistant":
+                self.chat_display.append(
+                    f'<p style="color:{self.PAPER};">'
+                    f'<b>NIRA /</b> {escape(msg.content)}</p>'
+                )
+
+        self.scroll_to_bottom()
+
+    def _subscribe_events(self):
+        events = getattr(getattr(self.bridge, "core", None), "events", None)
+        if events is not None:
+            self._user_msg_handler = self._handle_event_user_message
+            self._asst_msg_handler = self._handle_event_assistant_message
+            events.subscribe("conversation.user_message", self._user_msg_handler)
+            events.subscribe("conversation.assistant_message", self._asst_msg_handler)
+
+    def _unsubscribe_events(self):
+        events = getattr(getattr(self.bridge, "core", None), "events", None)
+        if events is not None and hasattr(events, "unsubscribe"):
+            if hasattr(self, "_user_msg_handler"):
+                events.unsubscribe("conversation.user_message", self._user_msg_handler)
+            if hasattr(self, "_asst_msg_handler"):
+                events.unsubscribe("conversation.assistant_message", self._asst_msg_handler)
+
+    def _handle_event_user_message(self, event):
+        if hasattr(event, "event_id"):
+            if event.event_id in self._processed_event_ids:
+                return
+            self._processed_event_ids.add(event.event_id)
+
+        content = event.data.get("content", "")
+        if self.worker is not None and getattr(self.worker, "user_text", None) == content:
+            return
+        msg_key = ("user", content, getattr(event, "timestamp", None))
+        if msg_key in self._rendered_messages:
+            return
+        self._rendered_messages.add(msg_key)
+        self.chat_display.append(
+            f'<p style="color:{self.ACCENT};">'
+            f'<b>YOU /</b> {escape(content)}</p>'
+        )
+        self.scroll_to_bottom()
+
+    def _handle_event_assistant_message(self, event):
+        if hasattr(event, "event_id"):
+            if event.event_id in self._processed_event_ids:
+                return
+            self._processed_event_ids.add(event.event_id)
+
+        content = event.data.get("content", "")
+        if self.worker is not None or self.response_started:
+            return
+        msg_key = ("assistant", content, getattr(event, "timestamp", None))
+        if msg_key in self._rendered_messages:
+            return
+        self._rendered_messages.add(msg_key)
+        self.chat_display.append(
+            f'<p style="color:{self.PAPER};">'
+            f'<b>NIRA /</b> {escape(content)}</p>'
+        )
+        self.scroll_to_bottom()
 
     
     def refresh_approvals(self):
@@ -605,6 +684,9 @@ class NiraChatWindow(QWidget):
         if not user_text or (self.worker and self.worker.isRunning()):
             return
 
+        if self.speech_pipeline is not None and self.speech_pipeline.isRunning():
+            self.speech_pipeline.stop()
+
         self.chat_display.append(
             f'<p style="color:{self.ACCENT};">'
             f'<b>YOU /</b> {escape(user_text)}</p>'
@@ -613,6 +695,7 @@ class NiraChatWindow(QWidget):
             f'<p style="color:{self.PAPER};">'
             f'<b>NIRA /</b> <span id="stream"></span></p>'
         )
+        self.scroll_to_bottom()
 
         self.response_started = False
         self.input_field.clear()
@@ -623,13 +706,46 @@ class NiraChatWindow(QWidget):
         self.set_progress("THINKING")
         self.progress_timer.start()
 
-        self.worker = ChatWorker(self.bridge, user_text)
+        # Concurrent 3-stage speech pipeline
+        self.speech_pipeline = ConcurrentSpeechPipeline(
+            voice_controller=self.speech_controller,
+            bridge=self.bridge,
+        )
+        self.speech_pipeline.speech_started.connect(
+            self.handle_pipeline_speech_started
+        )
+        self.speech_pipeline.speech_finished.connect(
+            self.handle_pipeline_speech_finished
+        )
+        self.speech_pipeline.pipeline_idle.connect(
+            self.handle_pipeline_idle
+        )
+        self.speech_pipeline.start()
+        self.speech_worker = self.speech_pipeline
+
+        self.worker = ChatWorker(
+            self.bridge,
+            user_text,
+            self.speech_pipeline,
+        )
         self.worker.token_received.connect(self.handle_token)
         self.worker.finished_response.connect(self.handle_finished)
         self.worker.start()
 
+    def handle_pipeline_speech_started(self):
+        self.bridge.current_state = "speaking"
+
+    def handle_pipeline_speech_finished(self):
+        pass
+
+    def handle_pipeline_idle(self):
+        self.bridge.current_state = "idle"
+        self.set_progress("READY")
+        self.speech_worker = None
 
     def handle_token(self, token):
+        if not token:
+            return
         if self.progress_stage != "GENERATING":
             self.set_progress("GENERATING")
         cursor = self.chat_display.textCursor()
@@ -639,15 +755,31 @@ class NiraChatWindow(QWidget):
         self.chat_display.ensureCursorVisible()
         self.response_started = True
 
-
-
     def handle_finished(self, result):
         self.progress_timer.stop()
         self.set_progress("COMPLETE")
 
+        response = str(result.get("response", "")).strip()
+
         if not self.response_started:
-            response = result.get("response", "No response received.")
-            self.append_system_msg(response)
+            if response:
+                cursor = self.chat_display.textCursor()
+                cursor.movePosition(cursor.MoveOperation.End)
+                cursor.insertText(response)
+                self.chat_display.setTextCursor(cursor)
+                self.chat_display.ensureCursorVisible()
+            else:
+                self.append_system_msg("No response received.")
+            self.response_started = True
+
+        conversation = getattr(getattr(self.bridge, "core", None), "conversation", None)
+        if conversation:
+            for msg in conversation.get_messages():
+                self._rendered_messages.add(
+                    (msg.role, msg.content, getattr(msg, "timestamp", None))
+                )
+
+        self.scroll_to_bottom()
 
         self.input_field.setEnabled(True)
         self.send_btn.setEnabled(True)
@@ -656,40 +788,17 @@ class NiraChatWindow(QWidget):
 
         self.worker = None
 
-        response = str(result.get("response", "")).strip()
-        speech_text = clean_text_for_speech(response)
-
         if (
-            speech_text
-            and not response.startswith("Nira encountered an error:")
+            self.speech_pipeline is not None
+            and self.speech_pipeline.isRunning()
         ):
             self.bridge.current_state = "speaking"
-
-            self.speech_worker = SpeechWorker(
-                self.speech_controller,
-                speech_text,
-            )
-
-            self.speech_worker.finished_speech.connect(
-                self.handle_speech_finished
-            )
-
-            self.speech_worker.speech_error.connect(
-                lambda error: print(
-                    f"[NIRA TTS ERROR] {error}",
-                    flush=True,
-                )
-            )
-
-            self.speech_worker.start()
-
         else:
             self.bridge.current_state = "idle"
-
-        QTimer.singleShot(
-            1500,
-            lambda: self.set_progress("READY")
-        )
+            QTimer.singleShot(
+                1500,
+                lambda: self.set_progress("READY")
+            )
 
 
 
@@ -802,7 +911,12 @@ class NiraChatWindow(QWidget):
             event.ignore()
             return
 
+        if self.speech_pipeline is not None:
+            self.speech_pipeline.stop()
+
+        self._unsubscribe_events()
         self.approval_timer.stop()
+        self.progress_timer.stop()
 
         event.accept()
 

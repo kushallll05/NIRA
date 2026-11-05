@@ -48,9 +48,13 @@ class VoiceController:
             )
 
         # Offline fallback.
-        self.speaker = pyttsx3.init()
-        self.speaker.setProperty("rate", 185)
-        self._configure_offline_voice()
+        try:
+            self.speaker = pyttsx3.init()
+            self.speaker.setProperty("rate", 185)
+            self._configure_offline_voice()
+        except Exception as exc:
+            self.speaker = None
+            print(f"Offline voice initialization failed: {exc}", flush=True)
 
         try:
             pygame.mixer.init()
@@ -367,6 +371,63 @@ class VoiceController:
         return chunks
     
 
+    def synthesize_chunk(self, text: str):
+        """Synthesize a text chunk with Emma Edge TTS, returning int16 PCM at 24000Hz."""
+        if not text or not str(text).strip():
+            return None
+
+        text = str(text).strip()
+        import subprocess
+        import imageio_ffmpeg
+
+        ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
+
+        async def _fetch():
+            communicate = edge_tts.Communicate(
+                text,
+                self.edge_voice,
+                rate="-5%",
+                pitch="-2Hz",
+            )
+            chunks = []
+            async for item in communicate.stream():
+                if self.stop_event.is_set():
+                    break
+                if item.get("type") == "audio":
+                    data = item.get("data", b"")
+                    if data:
+                        chunks.append(data)
+            return b"".join(chunks)
+
+        mp3_data = asyncio.run(asyncio.wait_for(_fetch(), timeout=30))
+        if not mp3_data:
+            raise RuntimeError("Emma returned no audio packets.")
+
+        process = subprocess.Popen(
+            [
+                ffmpeg_path,
+                "-hide_banner",
+                "-loglevel", "error",
+                "-f", "mp3",
+                "-i", "pipe:0",
+                "-vn",
+                "-f", "s16le",
+                "-acodec", "pcm_s16le",
+                "-ac", "1",
+                "-ar", "24000",
+                "pipe:1",
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        pcm_data, _ = process.communicate(input=mp3_data, timeout=10)
+        usable = len(pcm_data) - (len(pcm_data) % 2)
+        if usable == 0:
+            raise RuntimeError("FFmpeg decoded 0 PCM bytes.")
+
+        return np.frombuffer(pcm_data[:usable], dtype=np.int16)
+
     def _speak_edge(self, text):
         """Stream Emma's MP3 output through FFmpeg into sounddevice."""
         self.edge_audio_started.clear()
@@ -575,8 +636,20 @@ class VoiceController:
                     "Using offline fallback.",
                     flush=True,
                 )
-                self.speaker.say(text)
-                self.speaker.runAndWait()
+                if self.speaker is not None:
+                    try:
+                        self.speaker.say(text)
+                        self.speaker.runAndWait()
+                    except Exception as fb_exc:
+                        print(
+                            f"[TTS ERROR] Offline fallback failed: {fb_exc}",
+                            flush=True,
+                        )
+                else:
+                    print(
+                        "[TTS ERROR] Offline fallback speaker not available.",
+                        flush=True,
+                    )
 
         finally:
             self._set_state("idle")

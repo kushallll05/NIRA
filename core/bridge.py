@@ -88,6 +88,11 @@ class NiraCoreBridge:
                 "response": f"Nira encountered an error: {exc}",
             }
 
+    def get_conversation_history(self) -> list:
+        if hasattr(self.core, "conversation") and self.core.conversation:
+            return self.core.conversation.get_messages()
+        return []
+
     def get_pending_approvals(self) -> list[dict]:
         requests = self.core.get_pending_approvals()
 

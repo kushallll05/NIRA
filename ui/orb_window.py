@@ -37,13 +37,24 @@ class NiraFloatingOrb(QWidget):
         self.setMouseTracking(True)
 
     def update_animation(self):
-        self.anim_phase += 0.04
-        if self.anim_phase > 2 * math.pi:
-            self.anim_phase = 0.0
-        self.update()
+        try:
+            if not self.isVisible():
+                return
+            self.anim_phase += 0.04
+            if self.anim_phase > 2 * math.pi:
+                self.anim_phase = 0.0
+            self.update()
+        except (RuntimeError, AttributeError):
+            if hasattr(self, "anim_timer") and self.anim_timer is not None:
+                self.anim_timer.stop()
 
     def paintEvent(self, event):
-        painter = QPainter(self)
+        try:
+            painter = QPainter(self)
+        except RuntimeError:
+            return
+        if not painter.isActive():
+            return
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
@@ -162,7 +173,25 @@ class NiraFloatingOrb(QWidget):
             self.chat_window.raise_()
             self.chat_window.activateWindow()
 
-    def close_application(self):
-        if self.chat_window:
+    def closeEvent(self, event):
+        if hasattr(self, "anim_timer") and self.anim_timer is not None:
+            self.anim_timer.stop()
+        if self.chat_window is not None and self.chat_window.isVisible():
             self.chat_window.close()
+            if self.chat_window.isVisible():
+                event.ignore()
+                return
+        event.accept()
+
+    def close_application(self):
+        if self.chat_window is not None and self.chat_window.isVisible():
+            self.chat_window.close()
+            if self.chat_window.isVisible():
+                return
+        if hasattr(self, "anim_timer") and self.anim_timer is not None:
+            self.anim_timer.stop()
         self.close()
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()

@@ -33,6 +33,19 @@ class OllamaModel(LanguageModel):
                 "temperature": 0.6,
                 "top_k": 20,
                 "top_p": 0.8,
+                "stop": [
+                    "\nuser:",
+                    "\nUser:",
+                    "\nYOU /",
+                    "\nYOU:",
+                    "\nassistant:",
+                    "\nAssistant:",
+                    "\nNira:",
+                    "\nNIRA:",
+                    "<|eot_id|>",
+                    "<|im_end|>",
+                    "<|end_of_text|>",
+                ],
             }
         }
 
@@ -95,6 +108,19 @@ class OllamaModel(LanguageModel):
                 "temperature": 0.6,
                 "top_k": 20,
                 "top_p": 0.8,
+                "stop": [
+                    "\nuser:",
+                    "\nUser:",
+                    "\nYOU /",
+                    "\nYOU:",
+                    "\nassistant:",
+                    "\nAssistant:",
+                    "\nNira:",
+                    "\nNIRA:",
+                    "<|eot_id|>",
+                    "<|im_end|>",
+                    "<|end_of_text|>",
+                ],
             },
         }
 

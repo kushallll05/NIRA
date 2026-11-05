@@ -26,6 +26,16 @@ class EventBus:
         with self._lock:
             self._handlers.setdefault(event_name, []).append(handler)
 
+    def unsubscribe(
+        self,
+        event_name: str,
+        handler: EventHandler,
+    ) -> None:
+        with self._lock:
+            handlers = self._handlers.get(event_name)
+            if handlers and handler in handlers:
+                handlers.remove(handler)
+
     def publish(self, event: NiraEvent) -> None:
         with self._lock:
             self._history.append(event)

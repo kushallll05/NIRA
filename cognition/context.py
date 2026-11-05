@@ -56,12 +56,5 @@ class Context:
                 content = content[:self.MAX_MESSAGE_CHARS]
                 sections.append(f"{message.role}: {content}")
 
-        sections.append(
-            "Use the conversation history to understand follow-ups, "
-            "pronouns, jokes, references, and unfinished topics. "
-            "Do not ask the user to repeat information already present "
-            "in the history. If a reference remains genuinely ambiguous, "
-            "ask one brief clarifying question instead of guessing."
-        )
-
+        sections.append("assistant:")
         return "\n\n".join(sections)

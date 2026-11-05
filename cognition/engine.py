@@ -112,6 +112,7 @@ class CognitiveEngine:
                 prompt=context.build_prompt(),
                 system_prompt=system_prompt,
             )
+            response = self._clean_runaway_output(response)
 
         self.conversation.add_assistant_message(response)
         self.memory_formation.process(user_input)
@@ -448,15 +449,36 @@ class CognitiveEngine:
                 on_token(response)
             else:
                 response_parts = []
+                stopped = False
 
                 for token in stream_method(
                     prompt=context.build_prompt(),
                     system_prompt=system_prompt,
                 ):
+                    if stopped:
+                        break
+
+                    candidate = "".join(response_parts) + token
+                    match = re.search(
+                        r"(?:\n+(?:user:|User:|assistant:|Assistant:|Nira:|NIRA:|\([^\n)]*maintaining context))",
+                        candidate,
+                        re.IGNORECASE,
+                    )
+                    if match:
+                        cutoff = match.start()
+                        current_len = sum(len(p) for p in response_parts)
+                        if cutoff > current_len:
+                            valid_part = candidate[current_len:cutoff]
+                            if valid_part:
+                                response_parts.append(valid_part)
+                                on_token(valid_part)
+                        stopped = True
+                        break
+
                     response_parts.append(token)
                     on_token(token)
 
-                response = "".join(response_parts)
+                response = "".join(response_parts).strip()
 
         self.conversation.add_assistant_message(response)
         self.memory_formation.process(user_input)
@@ -519,4 +541,19 @@ class CognitiveEngine:
             "- Keep ordinary casual replies to one or three sentences.\n"
             "- Do not ask a follow-up question unless it moves "
             "the conversation forward.\n"
+            "- Output ONLY a single direct response for the current turn as Nira.\n"
+            "- Never generate simulated user prompts, multiple turns, or conversations with yourself.\n"
+            "- Do not include internal thoughts, reasoning steps, roleplay tags, or parenthetical annotations (e.g. do not write '(maintaining context)' or '(Curiosity)').\n"
+            "- Use the conversation history to understand follow-ups, pronouns, jokes, references, and unfinished topics.\n"
         )
+
+    @staticmethod
+    def _clean_runaway_output(text: str) -> str:
+        match = re.search(
+            r"(?:\n+(?:user:|User:|assistant:|Assistant:|Nira:|NIRA:|\([^\n)]*maintaining context))",
+            text,
+            re.IGNORECASE,
+        )
+        if match:
+            text = text[:match.start()]
+        return text.strip()
