@@ -346,3 +346,164 @@ def test_redundant_step_not_executed_after_outcome_verified() -> None:
     assert plan.steps[0].status == "completed"
     assert plan.steps[1].status == "completed"
     assert plan.steps[2].status == "completed"
+
+
+def test_redundant_domain_and_interaction_steps_skipped_for_youtube_and_instagram() -> None:
+    from autonomy.action_runner import ActionRunResult
+
+    class FakeNavigationRunner:
+        def __init__(self):
+            self.executed_steps: list[str] = []
+
+        def run(self, step: PlanStep):
+            self.executed_steps.append(step.description)
+            if "youtube" in step.description.lower():
+                url = "https://www.youtube.com/"
+                title = "YouTube"
+            else:
+                url = "https://www.instagram.com/"
+                title = "Instagram"
+            return ActionRunResult(
+                success=True,
+                result=ToolResult(
+                    success=True,
+                    tool_name="browser.open",
+                    message=f"Opened {url}",
+                    data={"url": url, "title": title},
+                    verified=True,
+                ),
+            )
+
+    # 1. YouTube plan with redundant "youtube.com" and keyboard steps
+    runner = FakeNavigationRunner()
+    executor = PlanExecutor(action_runner=runner)
+    plan_yt = Plan(
+        goal_id="goal-yt",
+        steps=[
+            PlanStep(description="Open YouTube"),
+            PlanStep(description="youtube.com"),
+            PlanStep(description="Press Enter on the keyboard to open the selected website"),
+            PlanStep(description="Verify that the YouTube homepage is displayed on the screen"),
+        ],
+    )
+    result_yt = executor.execute(plan_yt)
+    assert result_yt.success is True
+    assert plan_yt.status == "completed"
+    assert runner.executed_steps == ["Open YouTube"]
+    assert all(s.status == "completed" for s in plan_yt.steps)
+
+    # 2. Instagram plan with redundant "instagram.com" and wait/logo steps
+    runner_ig = FakeNavigationRunner()
+    executor_ig = PlanExecutor(action_runner=runner_ig)
+    plan_ig = Plan(
+        goal_id="goal-ig",
+        steps=[
+            PlanStep(description="Open instagram"),
+            PlanStep(description="instagram.com"),
+            PlanStep(description="Wait for the web browser to open the Instagram website."),
+            PlanStep(description="Ensure the Instagram logo is displayed in the website's top-left corner."),
+        ],
+    )
+    result_ig = executor_ig.execute(plan_ig)
+    assert result_ig.success is True
+    assert plan_ig.status == "completed"
+    assert runner_ig.executed_steps == ["Open instagram"]
+    assert all(s.status == "completed" for s in plan_ig.steps)
+
+
+def test_plan_executor_skips_profile_navigation_after_instagram_opened() -> None:
+    from autonomy.action_runner import ActionRunResult
+
+    class FakeInstagramRunner:
+        def __init__(self):
+            self.executed_steps: list[str] = []
+
+        def run(self, step: PlanStep):
+            self.executed_steps.append(step.description)
+            if step.description == "Open instagram":
+                return ActionRunResult(
+                    success=True,
+                    result=ToolResult(
+                        success=True,
+                        tool_name="browser.open",
+                        message="Opened Instagram",
+                        data={"url": "https://www.instagram.com/", "title": "Instagram"},
+                        verified=True,
+                    ),
+                )
+            # Step 2 "Navigate to profile" fails resolution or execution
+            return ActionRunResult(
+                success=False,
+                error="Unknown tool for step: Navigate to profile",
+            )
+
+    runner = FakeInstagramRunner()
+    executor = PlanExecutor(action_runner=runner)
+    plan = Plan(
+        goal_id="goal-ig-profile",
+        steps=[
+            PlanStep(description="Open instagram"),
+            PlanStep(description="Navigate to profile"),
+        ],
+    )
+    result = executor.execute(plan)
+    assert result.success is True
+    assert plan.status == "completed"
+    assert runner.executed_steps == ["Open instagram"]
+    assert all(s.status == "completed" for s in plan.steps)
+
+
+def test_plan_executor_retargets_search_step_when_on_youtube() -> None:
+    class RecordingSearchTool(Tool):
+        name = "browser.search"
+
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            self.calls.append(arguments)
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message="Search executed",
+                data={"url": f"https://www.youtube.com/results?search_query={arguments.get('query')}"},
+                verified=True,
+            )
+
+    class RecordingOpenTool(Tool):
+        name = "browser.open"
+
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message="Opened",
+                data={"url": arguments.get("url", "https://www.youtube.com/")},
+                verified=True,
+            )
+
+    search_tool = RecordingSearchTool()
+    registry = ToolRegistry()
+    registry.register(RecordingOpenTool())
+    registry.register(search_tool)
+
+    resolver = ActionResolver(registry)
+    tool_executor = ToolExecutor(registry)
+    action_runner = ActionRunner(resolver=resolver, executor=tool_executor)
+    executor = PlanExecutor(action_runner=action_runner)
+
+    plan = Plan(
+        goal_id="goal-yt-search",
+        steps=[
+            PlanStep(description="Open YouTube"),
+            PlanStep(description="Search for python"),
+        ],
+    )
+
+    result = executor.execute(plan)
+    assert result.success is True
+    assert plan.status == "completed"
+    assert len(search_tool.calls) == 1
+    assert search_tool.calls[0]["query"] == "python"
+    assert search_tool.calls[0]["engine"] == "youtube"
+

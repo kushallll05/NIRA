@@ -73,6 +73,71 @@ def test_browser_search_builds_search_url() -> None:
 
     assert result.success is True
     assert "Formula+1+highlights" in controller.url
+    assert "google.com/search" in controller.url
+
+
+def test_browser_search_supports_youtube_engine() -> None:
+    class FakeController:
+        def __init__(self) -> None:
+            self.url = None
+
+        def open(self, url: str):
+            self.url = url
+            return type(
+                "FakeResult",
+                (),
+                {
+                    "success": True,
+                    "tool_name": "browser.open",
+                    "message": "",
+                    "data": {},
+                    "error": None,
+                    "verified": True,
+                },
+            )()
+
+    controller = FakeController()
+    tool = BrowserSearchTool(controller)
+
+    result = tool.execute(
+        {"query": "lofi hip hop", "engine": "youtube"}
+    )
+
+    assert result.success is True
+    assert "youtube.com/results?search_query=lofi+hip+hop" in controller.url
+
+
+def test_browser_search_cleans_extraneous_phrases() -> None:
+    class FakeController:
+        def __init__(self) -> None:
+            self.url = None
+
+        def open(self, url: str):
+            self.url = url
+            return type(
+                "FakeResult",
+                (),
+                {
+                    "success": True,
+                    "tool_name": "browser.open",
+                    "message": "",
+                    "data": {},
+                    "error": None,
+                    "verified": True,
+                },
+            )()
+
+    controller = FakeController()
+    tool = BrowserSearchTool(controller)
+
+    result = tool.execute(
+        {"query": "find spiderman trailer in yotube"}
+    )
+
+    assert result.success is True
+    assert "youtube.com/results?search_query=spiderman+trailer" in controller.url
+
+
 
 
 class MockPage:
@@ -104,8 +169,17 @@ class MockPage:
 class MockContext:
     def __init__(self, pages: list[MockPage] | None = None) -> None:
         self.pages = pages if pages is not None else []
+        self._closed = False
+
+    def is_closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        self._closed = True
 
     def new_page(self) -> MockPage:
+        if self._closed:
+            raise RuntimeError("BrowserContext.new_page: Target page, context or browser has been closed")
         page = MockPage()
         self.pages.append(page)
         return page
@@ -280,4 +354,45 @@ def test_consecutive_open_youtube_same_controller_multithreaded() -> None:
     assert res2.success is True
     assert res2.verified is True
     assert page.url == "https://www.youtube.com/"
-    assert "Already on" in res2.message    
+    assert "Already on" in res2.message
+
+
+def test_open_youtube_after_search_navigates_to_homepage() -> None:
+    controller, page = _create_mock_controller(
+        initial_url="https://www.youtube.com/results?search_query=spiderman"
+    )
+
+    res = controller.open("https://www.youtube.com/")
+    assert res.success is True
+    assert res.verified is True
+    assert page.url == "https://www.youtube.com/"
+    assert page.goto_calls == ["https://www.youtube.com/"]
+
+
+def test_browser_closed_context_recovers_cleanly() -> None:
+    controller, page = _create_mock_controller(
+        initial_url="https://www.google.com/"
+    )
+
+    # User closed context
+    controller._context.close()
+    assert controller._context.is_closed() is True
+
+    res = controller.open("https://www.youtube.com/")
+    assert res.success is True
+    assert res.verified is True
+    assert controller._page.url == "https://www.youtube.com/"
+    assert controller._context.is_closed() is False
+
+
+def test_browser_search_auto_detects_youtube_when_active_page_is_youtube() -> None:
+    controller, page = _create_mock_controller(
+        initial_url="https://www.youtube.com/"
+    )
+
+    tool = BrowserSearchTool(controller)
+    res = tool.execute({"query": "spiderman trailer"})
+    assert res.success is True
+    assert res.verified is True
+    assert "youtube.com/results?search_query=spiderman+trailer" in page.url
+    

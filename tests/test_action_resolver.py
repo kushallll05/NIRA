@@ -237,3 +237,76 @@ def test_action_resolver_resolves_youtube_search_variants() -> None:
         assert result.action.tool_name == "browser.open"
         assert "youtube.com/results?search_query=" in result.action.arguments["url"]
         assert expected_param in result.action.arguments["url"]
+
+
+def test_action_resolver_resolves_instagram_and_bare_domains() -> None:
+    resolver = ActionResolver(create_registry())
+
+    # 1. Open Instagram
+    step = PlanStep(description="Open instagram")
+    res = resolver.resolve(step)
+    assert res.success is True
+    assert res.action.tool_name == "browser.open"
+    assert res.action.arguments["url"] == "https://www.instagram.com/"
+
+    # 2. Bare domain: youtube.com
+    step = PlanStep(description="youtube.com")
+    res = resolver.resolve(step)
+    assert res.success is True
+    assert res.action.tool_name == "browser.open"
+    assert res.action.arguments["url"] == "https://youtube.com"
+
+    # 3. Bare domain: instagram.com
+    step = PlanStep(description="instagram.com")
+    res = resolver.resolve(step)
+    assert res.success is True
+    assert res.action.tool_name == "browser.open"
+    assert res.action.arguments["url"] == "https://instagram.com"
+
+    # 4. Enter in address bar
+    step = PlanStep(description="Enter 'www.instagram.com' in the browser's address bar.")
+    res = resolver.resolve(step)
+    assert res.success is True
+    assert res.action.tool_name == "browser.open"
+    assert res.action.arguments["url"] == "https://www.instagram.com"
+
+
+def test_action_resolver_resolves_search_bar_and_open_and_search() -> None:
+    resolver = ActionResolver(create_registry())
+
+    # 1. "open youtube and search python"
+    step1 = PlanStep(description="open youtube and search python")
+    res1 = resolver.resolve(step1)
+    assert res1.success is True
+    assert res1.action.tool_name == "browser.open"
+    assert res1.action.arguments["url"] == "https://www.youtube.com/results?search_query=python"
+
+    # 2. "In the YouTube search bar, type and press 'Python tutorial'"
+    step2 = PlanStep(description="In the YouTube search bar, type and press 'Python tutorial'")
+    res2 = resolver.resolve(step2)
+    assert res2.success is True
+    assert res2.action.tool_name == "browser.open"
+    assert res2.action.arguments["url"] == "https://www.youtube.com/results?search_query=Python+tutorial"
+
+    # 3. "Type 'python' in the search bar" -> resolves to browser.search
+    step3 = PlanStep(description="Type 'python' in the search bar")
+    res3 = resolver.resolve(step3)
+    assert res3.success is True
+    assert res3.action.tool_name == "browser.search"
+    assert res3.action.arguments["query"] == "python"
+
+    # 4. "find spiderman trailer in yotube"
+    step4 = PlanStep(description="find spiderman trailer in yotube")
+    res4 = resolver.resolve(step4)
+    assert res4.success is True
+    assert res4.action.tool_name == "browser.open"
+    assert res4.action.arguments["url"] == "https://www.youtube.com/results?search_query=spiderman+trailer"
+
+    # 5. "find spiderman trailer on youtube"
+    step5 = PlanStep(description="find spiderman trailer on youtube")
+    res5 = resolver.resolve(step5)
+    assert res5.success is True
+    assert res5.action.tool_name == "browser.open"
+    assert res5.action.arguments["url"] == "https://www.youtube.com/results?search_query=spiderman+trailer"
+
+

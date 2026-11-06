@@ -681,8 +681,14 @@ class NiraChatWindow(QWidget):
 
     def send_message(self):
         user_text = self.input_field.text().strip()
-        if not user_text or (self.worker and self.worker.isRunning()):
+        if not user_text:
             return
+
+        if self.worker is not None:
+            if self.worker.isRunning():
+                return
+            self.worker.wait()
+            self.worker = None
 
         if self.speech_pipeline is not None and self.speech_pipeline.isRunning():
             self.speech_pipeline.stop()
@@ -730,7 +736,12 @@ class NiraChatWindow(QWidget):
         )
         self.worker.token_received.connect(self.handle_token)
         self.worker.finished_response.connect(self.handle_finished)
+        self.worker.finished.connect(self._cleanup_chat_worker)
         self.worker.start()
+
+    def _cleanup_chat_worker(self):
+        if self.worker is not None and not self.worker.isRunning():
+            self.worker = None
 
     def handle_pipeline_speech_started(self):
         self.bridge.current_state = "speaking"
@@ -785,8 +796,6 @@ class NiraChatWindow(QWidget):
         self.send_btn.setEnabled(True)
         self.send_btn.setText("SEND >")
         self.input_field.setFocus()
-
-        self.worker = None
 
         if (
             self.speech_pipeline is not None
@@ -891,25 +900,30 @@ class NiraChatWindow(QWidget):
             self.speech_worker is not None
             and self.speech_worker.isRunning()
         ):
-            print(
-                "[NIRA] Emma is still speaking. "
-                "Wait for playback to finish before closing.",
-                flush=True,
-            )
-            event.ignore()
-            return
+            if hasattr(self.speech_worker, "wait"):
+                self.speech_worker.wait(3000)
+            if self.speech_worker.isRunning():
+                print(
+                    "[NIRA] Emma is still speaking. "
+                    "Wait for playback to finish before closing.",
+                    flush=True,
+                )
+                event.ignore()
+                return
                 
         if (
             self.approval_worker is not None
             and self.approval_worker.isRunning()
         ):
-            print(
-                "[NIRA] An approval action is still processing. "
-                "Wait before closing.",
-                flush=True,
-            )
-            event.ignore()
-            return
+            self.approval_worker.wait(3000)
+            if self.approval_worker.isRunning():
+                print(
+                    "[NIRA] An approval action is still processing. "
+                    "Wait before closing.",
+                    flush=True,
+                )
+                event.ignore()
+                return
 
         if self.speech_pipeline is not None:
             self.speech_pipeline.stop()

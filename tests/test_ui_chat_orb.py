@@ -210,3 +210,25 @@ def test_runaway_output_prevention():
     non_stream_response = engine.respond("hi")
     assert non_stream_response == "Hello! How's your day been so far?"
     assert "maintaining context" not in non_stream_response
+
+
+def test_chat_worker_thread_lifecycle_safe(qapp):
+    bridge = NiraCoreBridge()
+    window = NiraChatWindow(bridge)
+
+    # Simulate worker completion
+    worker_mock = MagicMock()
+    worker_mock.isRunning.return_value = False
+    window.worker = worker_mock
+
+    # handle_finished should NOT prematurely destroy worker
+    window.handle_finished({"response": "Test done"})
+    # worker should still be held until _cleanup_chat_worker
+    assert window.worker is worker_mock
+
+    # _cleanup_chat_worker clears worker safely when not running
+    window._cleanup_chat_worker()
+    assert window.worker is None
+
+    window.close()
+

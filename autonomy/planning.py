@@ -99,6 +99,17 @@ class PlanningEngine:
         if not goal.title.strip():
             raise ValueError("Goal title cannot be empty.")
 
+        yt_query = self._extract_youtube_search_query(goal.title)
+        if not yt_query and goal.description:
+            yt_query = self._extract_youtube_search_query(goal.description)
+        if yt_query:
+            plan = Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Search YouTube for {yt_query}")],
+            )
+            goal.active_plan = plan
+            return plan
+
         prompt = (
             "Create a practical, minimal step-by-step plan for this goal.\n\n"
             f"Goal: {goal.title}\n"
@@ -149,6 +160,15 @@ class PlanningEngine:
         )
 
     def _parse_plan(self, goal: Goal, response: str) -> Plan:
+        yt_query = self._extract_youtube_search_query(goal.title)
+        if not yt_query and goal.description:
+            yt_query = self._extract_youtube_search_query(goal.description)
+        if yt_query:
+            return Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Search YouTube for {yt_query}")],
+            )
+
         if not isinstance(response, str) or not response.strip():
             raise ValueError("Planning model returned an empty response.")
 
@@ -200,6 +220,9 @@ class PlanningEngine:
                 flags=re.IGNORECASE,
             )
         )
+        compound_terms = (" and ", " then ", " to search ", " search ", " play ", " download ", " watch ")
+        is_pure_open_goal = is_open_goal and not any(kw in goal.title.lower() for kw in compound_terms)
+
         target = ""
         if is_open_goal:
             m = re.match(
@@ -228,14 +251,27 @@ class PlanningEngine:
                     f"{self.MAX_STEP_LENGTH} characters."
                 )
 
-            if is_open_goal and has_navigated and self._is_redundant_followup(description, target):
+            if has_navigated and (is_pure_open_goal or self._is_redundant_followup(description, target)):
                 continue
 
             filtered_steps.append(description)
-            has_navigated = True
+            lowered = description.lower()
+            if not any(g in lowered for g in ("open the browser", "open browser", "open your preferred")):
+                has_navigated = True
+            elif len(filtered_steps) > 1:
+                has_navigated = True
+
+        if is_pure_open_goal and len(filtered_steps) > 1:
+            if any(g in filtered_steps[0].lower() for g in ("open the browser", "open browser", "open your preferred")):
+                filtered_steps.pop(0)
 
         for description in filtered_steps:
             plan_steps.append(PlanStep(description=description))
+
+        if not plan_steps and steps:
+            for step in steps:
+                if isinstance(step, str) and step.strip():
+                    plan_steps.append(PlanStep(description=step.strip()))
 
         return Plan(
             goal_id=goal.goal_id,
@@ -243,16 +279,58 @@ class PlanningEngine:
         )
 
     @staticmethod
+    def _extract_youtube_search_query(text: str) -> str | None:
+        yt_synonyms = r"(?:youtube|yotube|youtub|yt|you\s+tube)"
+        patterns = (
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:and|then|to)?\s*(?:search\s+(?:for\s+)?|find|play)?\s*(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+search\s+(?:for\s+)?(.+)$",
+            rf"^(?:please\s+)?(?:search\s+(?:on|in)\s+{yt_synonyms}\s+(?:for\s+)?)(.+)$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for|play|watch|show)\s+(.+?)\s+(?:in|on|at|from)\s+{yt_synonyms}$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|play)\s+{yt_synonyms}\s+(?:for\s+)?(.+)$",
+            rf"^(?:please\s+)?(?:{yt_synonyms}\s+search\s+(?:for\s+)?)(.+)$",
+        )
+        for pattern in patterns:
+            match = re.match(pattern, text.strip(), flags=re.IGNORECASE)
+            if match:
+                raw_query = match.group(1).strip().strip("'\"")
+                cleaned = re.sub(
+                    r"^(?:please\s+)?(?:find|search\s+for|search|look\s+up|look\s+for|play|show|watch|open)\s+",
+                    "",
+                    raw_query,
+                    flags=re.IGNORECASE,
+                ).strip()
+                cleaned = re.sub(
+                    rf"\s+(?:in|on|at|from)\s+(?:the\s+)?{yt_synonyms}\b.*$",
+                    "",
+                    cleaned,
+                    flags=re.IGNORECASE,
+                ).strip()
+                query = cleaned.strip("'\"") or raw_query
+                if query:
+                    return query
+        return None
+
+    @staticmethod
     def _is_redundant_followup(step_desc: str, target: str) -> bool:
         lowered = step_desc.lower()
         if "in browser navigation" in lowered:
             return True
-        if any(term in lowered for term in ("app icon", "icon", "logo")):
-            if any(verb in lowered for verb in ("click", "tap", "select", "press")):
+        if any(term in lowered for term in ("app icon", "icon", "logo", "homepage", "home page")):
+            if any(verb in lowered for verb in ("click", "tap", "select", "press", "verify", "ensure", "locate")):
                 return True
-        if target and target in lowered:
-            if any(verb in lowered for verb in ("click", "tap", "select")):
+        if any(term in lowered for term in ("profile", "account", "feed", "dashboard", "settings", "menu", "explore", "reels", "login", "sign in")):
+            if any(verb in lowered for verb in ("navigate", "go to", "click", "tap", "select", "open", "visit", "view", "locate")):
                 return True
+        if any(term in lowered for term in ("press enter", "press 'enter'", "press return", "wait for")):
+            return True
+        if target:
+            clean_target = target.rstrip(".!?/ ").lower()
+            clean_step = lowered.rstrip(".!?/ ")
+            if clean_step in (clean_target, f"{clean_target}.com", f"www.{clean_target}.com"):
+                return True
+            if clean_target in lowered or (clean_target.split(".")[0] in lowered):
+                if any(verb in lowered for verb in ("click", "tap", "select", "open", "visit", "navigate", "verify", "ensure", "locate")):
+                    return True
         return False
 
     @staticmethod

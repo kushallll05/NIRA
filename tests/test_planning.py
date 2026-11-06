@@ -136,3 +136,71 @@ def test_planning_engine_prunes_redundant_followup_steps() -> None:
 
     assert len(plan.steps) == 1
     assert plan.steps[0].description == "Open YouTube"
+
+
+def test_planning_engine_prunes_profile_navigation_for_open_instagram() -> None:
+    model = FakePlanningModel(
+        response=(
+            '{"steps": ['
+            '"Open Instagram", '
+            '"Navigate to profile"'
+            ']}'
+        )
+    )
+
+    planner = PlanningEngine(model=model)
+    manager = GoalManager()
+    goal = manager.add_goal(
+        title="Open instagram",
+        description="open instagram",
+        priority=7,
+    )
+
+    plan = planner.create_plan(goal)
+
+    assert len(plan.steps) == 1
+    assert plan.steps[0].description == "Open Instagram"
+
+
+def test_planning_engine_creates_direct_youtube_search_plan() -> None:
+    model = FakePlanningModel(
+        response=(
+            '{"steps": ['
+            '"Open YouTube", '
+            '"Search for python"'
+            ']}'
+        )
+    )
+
+    planner = PlanningEngine(model=model)
+    manager = GoalManager()
+    goal = manager.add_goal(
+        title="Open youtube and search python",
+        description="open youtube and search python",
+        priority=7,
+    )
+
+    plan = planner.create_plan(goal)
+
+    assert len(plan.steps) == 1
+    assert plan.steps[0].description == "Search YouTube for python"
+
+
+def test_planning_engine_creates_direct_youtube_search_plan_with_typo() -> None:
+    model = FakePlanningModel(
+        response='{"steps": ["Search find spiderman trailer in yotube"]}'
+    )
+
+    planner = PlanningEngine(model=model)
+    manager = GoalManager()
+    goal = manager.add_goal(
+        title="Find spiderman trailer in yotube",
+        description="find spiderman trailer in yotube",
+        priority=7,
+    )
+
+    plan = planner.create_plan(goal)
+
+    assert len(plan.steps) == 1
+    assert plan.steps[0].description == "Search YouTube for spiderman trailer"
+

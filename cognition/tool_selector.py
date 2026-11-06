@@ -7,6 +7,7 @@ from urllib.parse import quote_plus
 
 from cognition.model import LanguageModel
 from tools.action import Action
+from tools.browser.browser import clean_search_query
 from tools.registry import ToolRegistry
 
 
@@ -73,44 +74,141 @@ class ToolSelector:
     ) -> ToolSelection | None:
         """Resolve common browser navigation and search commands."""
 
-        text = cleaned.rstrip(".!?")
+        text = cleaned.rstrip(".!?").strip()
         lowered = text.lower()
 
-        # YouTube Navigation
-        youtube_open_patterns = (
-            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?youtube(?:['\"])?(?:\s+website)?(?:\s+(?:in|using)\s+browser\s+navigation)?$",
-        )
+        known_sites = {
+            "youtube": "https://www.youtube.com/",
+            "instagram": "https://www.instagram.com/",
+            "google": "https://www.google.com/",
+            "github": "https://www.github.com/",
+            "reddit": "https://www.reddit.com/",
+            "twitter": "https://twitter.com/",
+            "x": "https://x.com/",
+            "wikipedia": "https://www.wikipedia.org/",
+            "facebook": "https://www.facebook.com/",
+            "linkedin": "https://www.linkedin.com/",
+            "netflix": "https://www.netflix.com/",
+            "spotify": "https://open.spotify.com/",
+            "twitch": "https://www.twitch.tv/",
+            "amazon": "https://www.amazon.com/",
+        }
 
-        if any(re.match(pattern, lowered) for pattern in youtube_open_patterns):
+        # 1. Direct bare domain or URL: e.g. "youtube.com", "instagram.com", "www.instagram.com"
+        domain_match = re.match(
+            r"^(?:https?://)?(?:www\.)?([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)(?:/\S*)?$",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if domain_match:
             tool_name = (
                 "browser.open"
                 if self.registry.has("browser.open")
                 else "browser.navigate"
             )
+            url = text if text.startswith(("http://", "https://")) else f"https://{text}"
             return self._build_action(
                 instruction=instruction,
                 tool_name=tool_name,
-                arguments={
-                    "url": "https://www.youtube.com/",
-                },
+                arguments={"url": url},
             )
 
+        # 2. Enter URL/domain in address bar: e.g. "Enter 'www.instagram.com' in the browser's address bar"
+        enter_match = re.search(
+            r"(?:enter|type|navigate to|go to)\s+['\"]?((?:https?://)?(?:www\.)?[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:/\S*)?)['\"]?",
+            lowered,
+        )
+        if enter_match:
+            raw_url = enter_match.group(1).strip()
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            url = raw_url if raw_url.startswith(("http://", "https://")) else f"https://{raw_url}"
+            return self._build_action(
+                instruction=instruction,
+                tool_name=tool_name,
+                arguments={"url": url},
+            )
+
+        # 3. Known sites (YouTube, Instagram, Google, GitHub, etc.)
+        site_match = re.match(
+            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+)(?:['\"])?(?:\s+website)?(?:\s+(?:in|using)\s+browser\s+navigation)?$",
+            lowered,
+        )
+        if site_match:
+            site_key = site_match.group(1).lower().rstrip(".!?")
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            if site_key in known_sites:
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments={"url": known_sites[site_key]},
+                )
+            if "." in site_key:
+                url = site_key if site_key.startswith(("http://", "https://")) else f"https://{site_key}/"
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments={"url": url},
+                )
+
         # YouTube Search
+        yt_synonyms = r"(?:youtube|yotube|youtub|yt|you\s+tube)"
         youtube_search_patterns = (
-            r"^(?:please\s+)?search\s+(?:on\s+)?youtube\s+for\s+(.+)$",
-            r"^(?:please\s+)?search\s+(?:for\s+)?(.+?)\s+on\s+youtube$",
-            r"^(?:please\s+)?find\s+(.+?)\s+on\s+youtube$",
-            r"^(?:please\s+)?(?:youtube\s+search\s+(?:for\s+)?|search\s+youtube\s+(?:for\s+)?)(.+)$",
-            r"^(?:please\s+)?open\s+youtube\s+(?:and|then)\s+search\s+(?:for\s+)?(.+)$",
-            r"^(?:please\s+)?open\s+youtube\s+search\s+(?:for\s+)?(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:and|then|to)?\s*(?:search\s+(?:for\s+)?|find|play)?\s*(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+search\s+(?:for\s+)?(.+)$",
+            rf"^(?:please\s+)?(?:search\s+(?:on|in)\s+{yt_synonyms}\s+(?:for\s+)?)(.+)$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for|play|watch|show)\s+(.+?)\s+(?:in|on|at|from)\s+{yt_synonyms}$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|play)\s+{yt_synonyms}\s+(?:for\s+)?(.+)$",
+            rf"^(?:please\s+)?(?:{yt_synonyms}\s+search\s+(?:for\s+)?)(.+)$",
         )
 
         for pattern in youtube_search_patterns:
             match = re.match(pattern, text, flags=re.IGNORECASE)
 
             if match:
-                query = match.group(1).strip()
+                raw_query = match.group(1).strip().strip("'\"")
+                query = clean_search_query(raw_query) or raw_query
 
+                if not query:
+                    return ToolSelection(
+                        success=False,
+                        error="YouTube search query cannot be empty.",
+                    )
+
+                url = (
+                    "https://www.youtube.com/results?search_query="
+                    + quote_plus(query)
+                )
+
+                tool_name = (
+                    "browser.open"
+                    if self.registry.has("browser.open")
+                    else "browser.navigate"
+                )
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments={"url": url},
+                )
+
+        # YouTube Search Bar Typing
+        yt_searchbar_patterns = (
+            rf"^(?:in\s+(?:the\s+)?{yt_synonyms}\s+search\s*bar,?\s+)(?:type|enter|input|search)\s+(?:and\s+press\s+)?(?:['\"]([^'\"]+)['\"]|(\S(?:.*\S)?))",
+            rf"^(?:type|enter|input|search)\s+(?:and\s+press\s+)?(?:['\"]([^'\"]+)['\"]|(\S(?:.*\S)?))\s+(?:in|into)\s+(?:the\s+)?{yt_synonyms}\s+search\s*bar",
+        )
+
+        for pattern in yt_searchbar_patterns:
+            match = re.match(pattern, text, flags=re.IGNORECASE)
+            if match:
+                raw_query = (match.group(1) or match.group(2) or "").strip().strip("'\"")
+                query = clean_search_query(raw_query) or raw_query
                 if not query:
                     return ToolSelection(
                         success=False,
@@ -169,6 +267,24 @@ class ToolSelector:
                 tool_name=tool_name,
                 arguments={"url": url_match.group(1)},
             )
+
+        # Generic Search Bar Entry (defaults to browser.search)
+        generic_searchbar_patterns = (
+            r"^(?:in\s+(?:the\s+)?search\s*bar,?\s+)(?:type|enter|input|search)\s+(?:and\s+press\s+)?(?:['\"]([^'\"]+)['\"]|(\S(?:.*\S)?))",
+            r"^(?:type|enter|input|search)\s+(?:and\s+press\s+)?(?:['\"]([^'\"]+)['\"]|(\S(?:.*\S)?))\s+(?:in|into)\s+(?:the\s+)?search\s*bar",
+        )
+
+        for pattern in generic_searchbar_patterns:
+            match = re.match(pattern, text, flags=re.IGNORECASE)
+            if match and self.registry.has("browser.search"):
+                raw_query = (match.group(1) or match.group(2) or "").strip().strip("'\"")
+                query = clean_search_query(raw_query) or raw_query
+                if query:
+                    return self._build_action(
+                        instruction=instruction,
+                        tool_name="browser.search",
+                        arguments={"query": query},
+                    )
 
         return None
 

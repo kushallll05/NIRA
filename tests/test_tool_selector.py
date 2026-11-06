@@ -292,3 +292,46 @@ def test_tool_selector_prevents_navigation_to_unrelated_website_for_search() -> 
     assert result.action is not None
     assert result.action.tool_name == "browser.search"
     assert result.action.arguments["query"] == "Python tutorials"
+
+
+def test_tool_selector_resolves_open_and_search_and_search_bar() -> None:
+    class FakeOpenTool(Tool):
+        name = "browser.open"
+        description = "Open a webpage."
+        risk_level = "controlled"
+        argument_schema = {"url": "string"}
+
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    class FakeSearchTool(Tool):
+        name = "browser.search"
+        description = "Search."
+        risk_level = "controlled"
+        argument_schema = {"query": "string"}
+
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    registry = ToolRegistry()
+    registry.register(FakeOpenTool())
+    registry.register(FakeSearchTool())
+    selector = ToolSelector(FakeModel(""), registry)
+
+    # 1. "open youtube and search python"
+    res1 = selector.select("open youtube and search python")
+    assert res1.success is True
+    assert res1.action.tool_name == "browser.open"
+    assert res1.action.arguments["url"] == "https://www.youtube.com/results?search_query=python"
+
+    # 2. "In the YouTube search bar, type and press 'Python tutorial'"
+    res2 = selector.select("In the YouTube search bar, type and press 'Python tutorial'")
+    assert res2.success is True
+    assert res2.action.tool_name == "browser.open"
+    assert res2.action.arguments["url"] == "https://www.youtube.com/results?search_query=Python+tutorial"
+
+    # 3. "Type 'python' in the search bar"
+    res3 = selector.select("Type 'python' in the search bar")
+    assert res3.success is True
+    assert res3.action.tool_name == "browser.search"
+    assert res3.action.arguments["query"] == "python"

@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
+import re
 import threading
 from typing import Any
 
@@ -29,6 +30,17 @@ def _run_on_browser_thread(func):
     return wrapper
 
 
+def normalize_url(url: str) -> str:
+    url = str(url).strip()
+    if not url:
+        return ""
+    if "://" in url or (":" in url and not url.startswith("localhost:")):
+        return url
+    if "." in url and not url.startswith("/"):
+        return "https://" + url
+    return url
+
+
 class BrowserController:
     def __init__(self) -> None:
         self._executor = ThreadPoolExecutor(
@@ -40,6 +52,8 @@ class BrowserController:
         self._context = None
         self._page: Page | None = None
 
+    _normalize_url = staticmethod(normalize_url)
+
     @staticmethod
     def _is_same_page_or_site(target_url: str, current_url: str) -> bool:
         if not current_url or current_url == "about:blank":
@@ -47,7 +61,7 @@ class BrowserController:
         try:
             t = urlparse(target_url)
             c = urlparse(current_url)
-            if not c.netloc:
+            if not c.netloc or not t.netloc:
                 return False
 
             t_netloc = t.netloc.lower().removeprefix("www.")
@@ -59,12 +73,18 @@ class BrowserController:
             t_path = t.path.rstrip("/")
             c_path = c.path.rstrip("/")
 
-            if t.query:
-                return t_path == c_path and t.query == c.query
+            return t_path == c_path and t.query == c.query
+        except Exception:
+            return False
 
-            if t_path:
-                return t_path == c_path
-
+    @staticmethod
+    def _is_active_context(context: Any) -> bool:
+        if context is None:
+            return False
+        try:
+            if hasattr(context, "is_closed") and context.is_closed():
+                return False
+            _ = getattr(context, "pages", None)
             return True
         except Exception:
             return False
@@ -99,6 +119,11 @@ class BrowserController:
             self._page = None
             return None
 
+        if not self._is_active_context(self._context):
+            self._context = None
+            self._page = None
+            return None
+
         if not self._is_active_page(self._page):
             if self._context is not None and hasattr(self._context, "pages"):
                 active = [p for p in self._context.pages if self._is_active_page(p)]
@@ -113,14 +138,27 @@ class BrowserController:
             self._playwright = sync_playwright().start()
 
         if not self._is_active_browser(self._browser):
+            try:
+                if self._browser is not None:
+                    self._browser.close()
+            except Exception:
+                pass
             self._browser = self._playwright.chromium.launch(
                 headless=False
             )
             self._context = None
             self._page = None
 
-        if self._context is None:
-            self._context = self._browser.new_context()
+        if not self._is_active_context(self._context):
+            try:
+                self._context = self._browser.new_context()
+            except Exception:
+                try:
+                    self._browser.close()
+                except Exception:
+                    pass
+                self._browser = self._playwright.chromium.launch(headless=False)
+                self._context = self._browser.new_context()
             self._page = None
 
         if not self._is_active_page(self._page):
@@ -131,12 +169,17 @@ class BrowserController:
             if active_pages:
                 self._page = active_pages[-1]
             else:
-                self._page = self._context.new_page()
+                try:
+                    self._page = self._context.new_page()
+                except Exception:
+                    self._context = self._browser.new_context()
+                    self._page = self._context.new_page()
 
         return self._page
 
     @_run_on_browser_thread
     def open(self, url: str) -> ToolResult:
+        url = self._normalize_url(url)
         if not url.startswith(("http://", "https://")):
             return ToolResult(
                 success=False,
@@ -148,6 +191,10 @@ class BrowserController:
             page = self._ensure_page()
 
             if self._is_same_page_or_site(url, page.url):
+                try:
+                    page.bring_to_front()
+                except Exception:
+                    pass
                 return ToolResult(
                     success=True,
                     tool_name="browser.open",
@@ -179,6 +226,10 @@ class BrowserController:
                         )
 
             page.goto(url, wait_until="domcontentloaded")
+            try:
+                page.bring_to_front()
+            except Exception:
+                pass
 
             return ToolResult(
                 success=True,
@@ -200,6 +251,7 @@ class BrowserController:
 
     @_run_on_browser_thread
     def navigate(self, url: str) -> ToolResult:
+        url = self._normalize_url(url)
         if not url.startswith(("http://", "https://")):
             return ToolResult(
                 success=False,
@@ -211,6 +263,10 @@ class BrowserController:
             page = self._ensure_page()
 
             if self._is_same_page_or_site(url, page.url):
+                try:
+                    page.bring_to_front()
+                except Exception:
+                    pass
                 return ToolResult(
                     success=True,
                     tool_name="browser.navigate",
@@ -226,6 +282,10 @@ class BrowserController:
                 url,
                 wait_until="domcontentloaded",
             )
+            try:
+                page.bring_to_front()
+            except Exception:
+                pass
 
             return ToolResult(
                 success=True,
@@ -736,7 +796,7 @@ class BrowserOpenTool(Tool):
         self.controller = controller
 
     def execute(self, arguments: dict[str, Any]) -> ToolResult:
-        url = str(arguments.get("url", "")).strip()
+        url = normalize_url(arguments.get("url", ""))
 
         if not url:
             return ToolResult(
@@ -767,7 +827,7 @@ class BrowserNavigateTool(Tool):
         self.controller = controller
 
     def execute(self, arguments: dict[str, Any]) -> ToolResult:
-        url = str(arguments.get("url", "")).strip()
+        url = normalize_url(arguments.get("url", ""))
 
         if not url:
             return ToolResult(
@@ -776,8 +836,33 @@ class BrowserNavigateTool(Tool):
                 error="URL is required.",
             )
 
+        if not url.startswith(("http://", "https://")):
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Only HTTP and HTTPS URLs are allowed.",
+            )
+
         return self.controller.navigate(url)    
         
+def clean_search_query(query: str) -> str:
+    """Strip extraneous command prefixes and site suffixes from search queries."""
+    cleaned = query.strip().strip("'\"")
+    cleaned = re.sub(
+        r"^(?:please\s+)?(?:find|search\s+for|search|look\s+up|look\s+for|play|show|watch|open)\s+",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    cleaned = re.sub(
+        r"\s+(?:in|on|at|from)\s+(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google)\b.*$",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    return cleaned.strip("'\"")
+
+
 class BrowserSearchTool(Tool):
     name = "browser.search"
     description = "Search the web using Nira's browser."
@@ -785,25 +870,46 @@ class BrowserSearchTool(Tool):
 
     argument_schema = {
         "query": "string",
+        "engine": "string",
     }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
 
     def execute(self, arguments: dict[str, Any]) -> ToolResult:
-        query = str(arguments.get("query", "")).strip()
+        raw_query = str(arguments.get("query", "")).strip()
 
-        if not query:
+        if not raw_query:
             return ToolResult(
                 success=False,
                 tool_name=self.name,
                 error="Search query is required.",
             )
 
-        url = (
-            "https://www.google.com/search?q="
-            + quote_plus(query)
-        )
+        query = clean_search_query(raw_query) or raw_query
+
+        engine = str(arguments.get("engine", arguments.get("site", ""))).lower().strip()
+        if not engine and any(y in raw_query.lower() for y in ("youtube", "yotube", "youtub", "yt", "you tube")):
+            engine = "youtube"
+
+        if not engine and self.controller is not None and hasattr(self.controller, "_ensure_active_page"):
+            try:
+                active_page = self.controller._ensure_active_page()
+                if active_page and "youtube.com" in getattr(active_page, "url", "").lower():
+                    engine = "youtube"
+            except Exception:
+                pass
+
+        if engine in ("youtube", "yt"):
+            url = (
+                "https://www.youtube.com/results?search_query="
+                + quote_plus(query)
+            )
+        else:
+            url = (
+                "https://www.google.com/search?q="
+                + quote_plus(query)
+            )
 
         return self.controller.open(url)
     
