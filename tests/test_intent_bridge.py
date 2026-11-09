@@ -131,6 +131,42 @@ class TestIntentClassification:
         assert intent.name == "action_request"
         assert intent.action_type == "search"
 
+    def test_open_youtube_for_me_cleans_suffix(self, tmp_path):
+        engine = make_engine(tmp_path)
+        intent = engine.understand_intent("open youtube for me")
+        assert intent.requires_action
+        assert intent.name == "action_request"
+        assert intent.action_type == "browse"
+        assert intent.goal_title == "Open youtube"
+        assert intent.extracted_target == "youtube"
+
+    def test_now_search_triggers_search_action(self, tmp_path):
+        engine = make_engine(tmp_path)
+        intent = engine.understand_intent("now search animal movie trailer")
+        assert intent.requires_action
+        assert intent.name == "action_request"
+        assert intent.action_type == "search"
+        assert intent.goal_title == "Search animal movie trailer"
+        assert intent.extracted_target == "animal movie trailer"
+
+    def test_oprn_typo_triggers_open_action(self, tmp_path):
+        engine = make_engine(tmp_path)
+        intent = engine.understand_intent("oprn youtube for me")
+        assert intent.requires_action
+        assert intent.name == "action_request"
+        assert intent.action_type == "browse"
+        assert intent.goal_title == "Open youtube"
+        assert intent.extracted_target == "youtube"
+
+    def test_in_youtube_search_triggers_search_action(self, tmp_path):
+        engine = make_engine(tmp_path)
+        intent = engine.understand_intent("in youtube search animal")
+        assert intent.requires_action
+        assert intent.name == "action_request"
+        assert intent.action_type == "search"
+        assert intent.goal_title == "Search YouTube for animal"
+        assert intent.extracted_target == "animal"
+
 
 # ---------------------------------------------------------------------------
 # Part 2: NiraCore.chat → Goal bridge integration tests

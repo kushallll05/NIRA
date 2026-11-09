@@ -67,6 +67,45 @@ class ToolSelector:
         cleaned = re.sub(r"^[\W_]+", "", instruction.strip())
         return self._select_deterministic_action(cleaned, instruction)
 
+    @staticmethod
+    def extract_switch_tab_target(text: str) -> str | None:
+        """Extract tab switch target if the text is a tab switch instruction."""
+        if not text:
+            return None
+        lowered = text.strip().lower()
+        if lowered in (
+            "switch back",
+            "switch tab",
+            "go back",
+            "switch to previous tab",
+            "switch to prev tab",
+            "previous tab",
+            "prev tab",
+        ):
+            return "previous"
+        if lowered in (
+            "switch to next tab",
+            "next tab",
+        ):
+            return "next"
+
+        match = re.match(
+            r"^(?:please\s+)?(?:switch\s+(?:back\s+)?(?:tab\s+)?(?:to\s+)?|switch\s+to\s+(?:tab\s+)?|switch\s+back\s+to\s+(?:the\s+)?(?:tab\s+)?|go\s+back\s+to\s+(?:the\s+)?(?:tab\s+)?)(?:the\s+)?(?:tab\s+)?['\"]?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)*)?['\"]?(?:\s+tab)?$",
+            lowered,
+        )
+        if match:
+            target = (match.group(1) or "").strip().strip("'\"")
+            if target.endswith(" tab"):
+                target = target[:-4].strip()
+            target = re.sub(
+                r"\s+(?:for\s+(?:me|us)|please|pls|now)$",
+                "",
+                target,
+                flags=re.IGNORECASE,
+            ).strip()
+            return target or "previous"
+        return None
+
     def _select_deterministic_action(
         self,
         cleaned: str,
@@ -76,6 +115,16 @@ class ToolSelector:
 
         text = cleaned.rstrip(".!?").strip()
         lowered = text.lower()
+
+        # Tab Switching
+        switch_target = self.extract_switch_tab_target(text)
+        if switch_target is not None and self.registry.has("browser.switch_tab"):
+            target_arg = int(switch_target) if switch_target.isdigit() else switch_target
+            return self._build_action(
+                instruction=instruction,
+                tool_name="browser.switch_tab",
+                arguments={"target": str(switch_target), "index": target_arg},
+            )
 
         known_sites = {
             "youtube": "https://www.youtube.com/",
@@ -134,7 +183,7 @@ class ToolSelector:
 
         # 3. Known sites (YouTube, Instagram, Google, GitHub, etc.)
         site_match = re.match(
-            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+)(?:['\"])?(?:\s+website)?(?:\s+(?:in|using)\s+browser\s+navigation)?$",
+            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+)(?:['\"])?(?:\s+(?:website|site|app|page))?(?:\s+for\s+(?:me|us))?(?:\s+(?:in|using)\s+browser(?:\s+navigation)?)?(?:\s+(?:please|now))?$",
             lowered,
         )
         if site_match:
@@ -150,6 +199,17 @@ class ToolSelector:
                     tool_name=tool_name,
                     arguments={"url": known_sites[site_key]},
                 )
+            if site_key in {
+                "notepad", "calc", "calculator", "paint", "mspaint",
+                "explorer", "file explorer", "terminal", "windows terminal",
+                "cmd", "powershell", "taskmgr", "task manager", "settings",
+                "control panel", "code", "vscode", "vs code", "spotify",
+            } and self.registry.has("desktop.launch_app"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="desktop.launch_app",
+                    arguments={"app_name": site_key},
+                )
             if "." in site_key:
                 url = site_key if site_key.startswith(("http://", "https://")) else f"https://{site_key}/"
                 return self._build_action(
@@ -161,12 +221,13 @@ class ToolSelector:
         # YouTube Search
         yt_synonyms = r"(?:youtube|yotube|youtub|yt|you\s+tube)"
         youtube_search_patterns = (
-            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:and|then|to)?\s*(?:search\s+(?:for\s+)?|find|play)?\s*(.+)$",
-            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+search\s+(?:for\s+)?(.+)$",
-            rf"^(?:please\s+)?(?:search\s+(?:on|in)\s+{yt_synonyms}\s+(?:for\s+)?)(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:and|then|to)\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:in|on|at|from)\s+{yt_synonyms}\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:search\s+(?:on|in)\s+{yt_synonyms}(?:\s+for)?\s+)(.+)$",
             rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for|play|watch|show)\s+(.+?)\s+(?:in|on|at|from)\s+{yt_synonyms}$",
-            rf"^(?:please\s+)?(?:search\s+for|search|find|play)\s+{yt_synonyms}\s+(?:for\s+)?(.+)$",
-            rf"^(?:please\s+)?(?:{yt_synonyms}\s+search\s+(?:for\s+)?)(.+)$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|play)\s+{yt_synonyms}(?:\s+for)?\s+(.+)$",
+            rf"^(?:please\s+)?(?:{yt_synonyms}\s+search(?:\s+for)?\s+)(.+)$",
         )
 
         for pattern in youtube_search_patterns:
@@ -174,7 +235,9 @@ class ToolSelector:
 
             if match:
                 raw_query = match.group(1).strip().strip("'\"")
-                query = clean_search_query(raw_query) or raw_query
+                query = clean_search_query(raw_query)
+                if query and query.lower() in ("for me", "for us", "me", "us", "please", "pls"):
+                    query = ""
 
                 if not query:
                     return ToolSelection(
@@ -285,6 +348,116 @@ class ToolSelector:
                         tool_name="browser.search",
                         arguments={"query": query},
                     )
+
+        # Desktop: Close App
+        close_match = re.match(
+            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window))?(?:\s+for\s+(?:me|us))?$",
+            lowered,
+        )
+        if close_match and self.registry.has("desktop.close_app"):
+            app_target = (close_match.group(1) or "").strip().strip("'\"")
+            if app_target:
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="desktop.close_app",
+                    arguments={"target": app_target},
+                )
+
+        # Desktop: List Apps
+        if lowered in ("list apps", "list open apps", "list applications", "list windows", "show open windows", "show running apps", "running apps"):
+            if self.registry.has("desktop.list_apps"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="desktop.list_apps",
+                    arguments={},
+                )
+
+        # Desktop: Window State (minimize, maximize, restore)
+        window_state_match = re.match(
+            r"^(?:please\s+)?(minimize|maximize|restore)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window))?$",
+            lowered,
+        )
+        if window_state_match and self.registry.has("desktop.window_state"):
+            state = window_state_match.group(1).lower()
+            target = (window_state_match.group(2) or "").strip().strip("'\"")
+            if target:
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="desktop.window_state",
+                    arguments={"target": target, "state": state},
+                )
+
+        # File: List Files / Directory
+        list_files_match = re.match(
+            r"^(?:please\s+)?(?:list\s+files|list\s+directory|list\s+folder)(?:\s+(?:in|at|of)\s+(.+))?$",
+            lowered,
+        )
+        if list_files_match and self.registry.has("file.list_directory"):
+            path = (list_files_match.group(1) or ".").strip().strip("'\"")
+            return self._build_action(
+                instruction=instruction,
+                tool_name="file.list_directory",
+                arguments={"path": path},
+            )
+
+        # File: Read Document (Word, Excel, PDF)
+        read_doc_match = re.match(
+            r"^(?:please\s+)?(?:read\s+document|read\s+doc|read\s+pdf|read\s+word\s+doc(?:ument)?|read\s+excel\s+sheet)\s+['\"]?([a-zA-Z0-9_./\\:-]+)['\"]?$",
+            lowered,
+        )
+        if read_doc_match and self.registry.has("file.read_document"):
+            doc_path = read_doc_match.group(1).strip()
+            return self._build_action(
+                instruction=instruction,
+                tool_name="file.read_document",
+                arguments={"path": doc_path},
+            )
+
+        # File: Read Text / File
+        read_file_match = re.match(
+            r"^(?:please\s+)?(?:read\s+file|read\s+text\s+from|read)\s+['\"]?([a-zA-Z0-9_./\\:-]+\.[a-zA-Z0-9]+)['\"]?$",
+            lowered,
+        )
+        if read_file_match:
+            file_path = read_file_match.group(1).strip()
+            if any(file_path.lower().endswith(ext) for ext in (".docx", ".xlsx", ".pdf")) and self.registry.has("file.read_document"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="file.read_document",
+                    arguments={"path": file_path},
+                )
+            if self.registry.has("file.read_text"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="file.read_text",
+                    arguments={"path": file_path},
+                )
+
+        # File: File Info
+        file_info_match = re.match(
+            r"^(?:please\s+)?(?:file\s+info|get\s+file\s+info|info\s+for|inspect\s+file)\s+['\"]?([a-zA-Z0-9_./\\:-]+)['\"]?$",
+            lowered,
+        )
+        if file_info_match and self.registry.has("file.file_info"):
+            file_path = file_info_match.group(1).strip()
+            return self._build_action(
+                instruction=instruction,
+                tool_name="file.file_info",
+                arguments={"path": file_path},
+            )
+
+        # File: Delete File
+        delete_file_match = re.match(
+            r"^(?:please\s+)?(?:delete\s+file|remove\s+file)\s+['\"]?([a-zA-Z0-9_./\\:-]+)['\"]?$",
+            lowered,
+        )
+        if delete_file_match and self.registry.has("file.delete_file"):
+            file_path = delete_file_match.group(1).strip()
+            return self._build_action(
+                instruction=instruction,
+                tool_name="file.delete_file",
+                arguments={"path": file_path},
+            )
 
         return None
 

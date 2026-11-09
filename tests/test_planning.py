@@ -204,3 +204,24 @@ def test_planning_engine_creates_direct_youtube_search_plan_with_typo() -> None:
     assert len(plan.steps) == 1
     assert plan.steps[0].description == "Search YouTube for spiderman trailer"
 
+
+def test_planning_engine_open_youtube_for_me_does_not_search_for_me() -> None:
+    model = FakePlanningModel(
+        response='{"steps": ["Open YouTube"]}'
+    )
+
+    planner = PlanningEngine(model=model)
+    manager = GoalManager()
+    goal = manager.add_goal(
+        title="Open youtube for me",
+        description="open youtube for me",
+        priority=7,
+    )
+
+    plan = planner.create_plan(goal)
+
+    assert len(plan.steps) == 1
+    assert "search" not in plan.steps[0].description.lower()
+    assert "for me" not in plan.steps[0].description.lower()
+    assert plan.steps[0].description == "Open YouTube"
+

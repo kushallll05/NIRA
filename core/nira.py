@@ -40,6 +40,28 @@ from tools.browser.browser import (
     BrowserListTabsTool,
     BrowserCloseTabTool,
 )
+from tools.desktop import (
+    DesktopController,
+    DesktopLaunchAppTool,
+    DesktopSwitchAppTool,
+    DesktopCloseAppTool,
+    DesktopListAppsTool,
+    DesktopWindowStateTool,
+    DesktopPressHotkeyTool,
+    DesktopTypeTextTool,
+    DesktopMouseClickTool,
+    DesktopMouseMoveTool,
+)
+from tools.files import (
+    FileController,
+    FileReadTextTool,
+    FileWriteTextTool,
+    FileAppendTextTool,
+    FileListDirectoryTool,
+    FileInfoTool,
+    FileDeleteTool,
+    FileReadDocumentTool,
+)
 from cognition.tool_selector import ToolSelector
 from core.state.persistence import StateStore
 
@@ -217,6 +239,28 @@ class NiraCore:
                 controller=self.browser_controller,
             )
         )
+
+        # Desktop automation tools
+        self.desktop_controller = DesktopController()
+        self.tool_registry.register(DesktopLaunchAppTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopSwitchAppTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopCloseAppTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopListAppsTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopWindowStateTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopPressHotkeyTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopTypeTextTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopMouseClickTool(controller=self.desktop_controller))
+        self.tool_registry.register(DesktopMouseMoveTool(controller=self.desktop_controller))
+
+        # File and document tools
+        self.file_controller = FileController()
+        self.tool_registry.register(FileReadTextTool(controller=self.file_controller))
+        self.tool_registry.register(FileWriteTextTool(controller=self.file_controller))
+        self.tool_registry.register(FileAppendTextTool(controller=self.file_controller))
+        self.tool_registry.register(FileListDirectoryTool(controller=self.file_controller))
+        self.tool_registry.register(FileInfoTool(controller=self.file_controller))
+        self.tool_registry.register(FileDeleteTool(controller=self.file_controller))
+        self.tool_registry.register(FileReadDocumentTool(controller=self.file_controller))
 
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,

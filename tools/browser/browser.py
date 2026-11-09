@@ -646,7 +646,7 @@ class BrowserController:
             )
         
     @_run_on_browser_thread
-    def switch_tab(self, index: int) -> ToolResult:
+    def switch_tab(self, index: int | str = 0) -> ToolResult:
         self._ensure_active_page()
         if self._browser is None or self._context is None:
             return ToolResult(
@@ -657,25 +657,116 @@ class BrowserController:
 
         pages = [p for p in getattr(self._context, "pages", []) if self._is_active_page(p)]
 
-        if index < 0 or index >= len(pages):
+        if not pages:
             return ToolResult(
                 success=False,
                 tool_name="browser.switch_tab",
-                error=f"Invalid tab index: {index}",
+                error="No open browser tabs.",
+            )
+
+        target_page = None
+        target_idx = -1
+
+        if isinstance(index, int):
+            if 0 <= index < len(pages):
+                target_idx = index
+                target_page = pages[index]
+        elif isinstance(index, str):
+            clean_str = index.strip().lower()
+            if clean_str.isdigit():
+                idx = int(clean_str)
+                if 0 <= idx < len(pages):
+                    target_idx = idx
+                    target_page = pages[idx]
+            elif clean_str in ("first", "first tab", "1st"):
+                target_idx = 0
+                target_page = pages[0]
+            elif clean_str in ("second", "second tab", "2nd") and len(pages) > 1:
+                target_idx = 1
+                target_page = pages[1]
+            elif clean_str in ("third", "third tab", "3rd") and len(pages) > 2:
+                target_idx = 2
+                target_page = pages[2]
+            elif clean_str in ("last", "last tab"):
+                target_idx = len(pages) - 1
+                target_page = pages[-1]
+            elif clean_str in ("previous", "prev", "back", "previous tab", "switch back", "go back"):
+                curr_idx = pages.index(self._page) if self._page in pages else 0
+                target_idx = (curr_idx - 1) % len(pages)
+                target_page = pages[target_idx]
+            elif clean_str in ("next", "next tab"):
+                curr_idx = pages.index(self._page) if self._page in pages else 0
+                target_idx = (curr_idx + 1) % len(pages)
+                target_page = pages[target_idx]
+            else:
+                clean_target = clean_str
+                for prefix in (
+                    "switch back to ",
+                    "switch tab to ",
+                    "switch to tab ",
+                    "switch to ",
+                    "switch tab ",
+                    "switch back ",
+                    "go back to tab ",
+                    "go back to ",
+                    "back to tab ",
+                    "back to ",
+                    "switch ",
+                    "the ",
+                ):
+                    if clean_target.startswith(prefix):
+                        clean_target = clean_target[len(prefix):].strip()
+                if clean_target.endswith(" tab"):
+                    clean_target = clean_target[:-4].strip()
+                clean_target = clean_target.strip("'\"")
+
+                if clean_target in ("youtube", "yotube", "youtub", "yt"):
+                    clean_target = "youtube"
+
+                if clean_target.isdigit():
+                    idx = int(clean_target)
+                    if 0 <= idx < len(pages):
+                        target_idx = idx
+                        target_page = pages[idx]
+                else:
+                    for i, p in enumerate(pages):
+                        p_url = getattr(p, "url", "").lower()
+                        p_title = ""
+                        try:
+                            p_title = p.title().lower()
+                        except Exception:
+                            pass
+                        if clean_target and (clean_target in p_url or clean_target in p_title):
+                            target_idx = i
+                            target_page = p
+                            break
+
+        if target_page is None:
+            return ToolResult(
+                success=False,
+                tool_name="browser.switch_tab",
+                error=f"No matching tab found for: {index}",
             )
 
         try:
-            self._page = pages[index]
+            self._page = target_page
             self._page.bring_to_front()
+
+            page_title = ""
+            try:
+                page_title = self._page.title()
+            except Exception:
+                pass
+            page_url = getattr(self._page, "url", "")
 
             return ToolResult(
                 success=True,
                 tool_name="browser.switch_tab",
-                message=f"Switched to tab {index}.",
+                message=f"Switched to tab {target_idx}: {page_title or page_url}",
                 data={
-                    "tab_index": index,
-                    "url": self._page.url,
-                    "title": self._page.title(),
+                    "tab_index": target_idx,
+                    "url": page_url,
+                    "title": page_title,
                 },
                 verified=True,
             )
@@ -849,13 +940,25 @@ def clean_search_query(query: str) -> str:
     """Strip extraneous command prefixes and site suffixes from search queries."""
     cleaned = query.strip().strip("'\"")
     cleaned = re.sub(
-        r"^(?:please\s+)?(?:find|search\s+for|search|look\s+up|look\s+for|play|show|watch|open)\s+",
+        r"^(?:please\s+)?(?:in|on|at|from)\s+(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google)\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    cleaned = re.sub(
+        r"^(?:(?:please|now|just|hey\s+nira|can\s+you|could\s+you)\s+)*(?:find|search\s+for|search|look\s+up|look\s+for|play|show|watch|open)\s+",
         "",
         cleaned,
         flags=re.IGNORECASE,
     ).strip()
     cleaned = re.sub(
         r"\s+(?:in|on|at|from)\s+(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google)\b.*$",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    cleaned = re.sub(
+        r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
         "",
         cleaned,
         flags=re.IGNORECASE,
@@ -1103,27 +1206,36 @@ class BrowserNewTabTool(Tool):
 
 class BrowserSwitchTabTool(Tool):
     name = "browser.switch_tab"
-    description = "Switch to an open browser tab."
+    description = "Switch to an open browser tab by index, title, or site name."
     risk_level = "controlled"
 
     argument_schema = {
-        "index": "integer",
+        "target": "string",
+    }
+    optional_arguments = {
+        "target",
+        "index",
     }
 
     def __init__(self, controller: BrowserController) -> None:
         self.controller = controller
 
     def execute(self, arguments: dict[str, Any]) -> ToolResult:
-        try:
-            index = int(arguments.get("index", -1))
-        except (TypeError, ValueError):
-            return ToolResult(
-                success=False,
-                tool_name=self.name,
-                error="Tab index must be an integer.",
-            )
+        raw_target = (
+            arguments.get("target")
+            if arguments.get("target") is not None
+            else arguments.get("index")
+            if arguments.get("index") is not None
+            else arguments.get("query")
+        )
+        if raw_target is None:
+            raw_target = 0
 
-        return self.controller.switch_tab(index)
+        target: int | str = raw_target
+        if isinstance(target, str) and target.strip().isdigit():
+            target = int(target.strip())
+
+        return self.controller.switch_tab(target)
 
 class BrowserListTabsTool(Tool):
         name = "browser.list_tabs"

@@ -16,6 +16,8 @@ _ACTION_VERBS = (
     "look up",
     "look for",
     "browse",
+    "go back to",
+    "go back",
     "go to",
     "navigate to",
     "visit",
@@ -34,8 +36,27 @@ _ACTION_VERBS = (
     "scroll",
     "take a screenshot",
     "read the page",
+    "read document",
+    "read file",
+    "read",
+    "write to file",
+    "create file",
+    "list directory",
+    "list files",
+    "list apps",
+    "list windows",
     "list tabs",
+    "delete file",
+    "remove file",
+    "minimize",
+    "maximize",
+    "restore",
+    "switch back to",
+    "switch tab to",
     "switch to",
+    "switch back",
+    "switch tab",
+    "switch",
 )
 
 _BROWSE_KEYWORDS = (
@@ -48,6 +69,8 @@ _BROWSE_KEYWORDS = (
     "youtube",
     "browser",
     "tab",
+    "tabs",
+    "switch",
     "link",
     "site",
 )
@@ -65,6 +88,20 @@ _SYSTEM_KEYWORDS = (
     "process",
     "screenshot",
     "clipboard",
+    "notepad",
+    "calculator",
+    "calc",
+    "paint",
+    "terminal",
+    "word",
+    "excel",
+    "docx",
+    "xlsx",
+    "pdf",
+    "csv",
+    "txt",
+    "doc",
+    "document",
 )
 
 
@@ -329,13 +366,24 @@ class CognitiveEngine:
         prefixes = (
             "hey nira, ",
             "hey nira ",
+            "now, ",
+            "now ",
+            "just ",
+            "can you please ",
+            "could you please ",
             "can you ",
             "can u ",
             "can uh ",
             "could you ",
             "could u ",
             "would you ",
+            "ok, ",
+            "okay, ",
+            "ok ",
+            "okay ",
             "please ",
+            "kindly ",
+            "hey ",
             "nira, ",
             "nira ",
         )
@@ -352,10 +400,70 @@ class CognitiveEngine:
             lowered = re.sub(r"^[\W_]+", "", lowered[len(matched_prefix):].strip())
             text = re.sub(r"^[\W_]+", "", text[len(matched_prefix):].strip())
 
+        # Normalize common verb typos in leading word
+        verb_typos = {
+            "oprn": "open",
+            "opne": "open",
+            "oepn": "open",
+            "ope": "open",
+            "oppen": "open",
+            "serach": "search",
+            "serch": "search",
+            "saerch": "search",
+            "seach": "search",
+            "searc": "search",
+            "fnd": "find",
+            "ply": "play",
+            "paly": "play",
+            "launh": "launch",
+            "luanch": "launch",
+        }
+        words = lowered.split(maxsplit=1)
+        if words and words[0] in verb_typos:
+            canonical = verb_typos[words[0]]
+            lowered = canonical + (" " + words[1] if len(words) > 1 else "")
+            text_words = text.split(maxsplit=1)
+            text = canonical + (" " + text_words[1] if len(text_words) > 1 else "")
+
+        # Platform-first search pattern: e.g. "in youtube search animal", "on youtube find python", "youtube search animal"
+        prep_search_match = re.match(
+            r"^(?:in|on|at|from)\s+(?:the\s+)?([a-zA-Z0-9_.-]+)\s+(search\s+for|search|find|play|watch|look\s+up|look\s+for)\s+(.+)$",
+            lowered,
+        )
+        direct_site_search_match = re.match(
+            r"^([a-zA-Z0-9_.-]+)\s+(search\s+for|search|find|play|watch|look\s+up|look\s+for)\s+(.+)$",
+            lowered,
+        )
+
+        site_search = prep_search_match or direct_site_search_match
+        if site_search:
+            platform = site_search.group(1).lower()
+            raw_query = site_search.group(3).strip()
+            query = re.sub(
+                r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
+                "",
+                raw_query,
+                flags=re.IGNORECASE,
+            ).strip() or raw_query
+
+            if platform in ("youtube", "yotube", "youtub", "yt", "you tube"):
+                platform_display = "YouTube"
+            else:
+                platform_display = platform.capitalize()
+
+            return Intent(
+                name="action_request",
+                confidence=0.9,
+                requires_action=True,
+                action_type="search",
+                goal_title=f"Search {platform_display} for {query}",
+                extracted_target=query,
+            )
+
         matched_verb = ""
 
         for verb in _ACTION_VERBS:
-            if lowered.startswith(verb):
+            if re.match(rf"^{re.escape(verb)}(?:\s+|$)", lowered):
                 matched_verb = verb
                 break
 
@@ -368,6 +476,14 @@ class CognitiveEngine:
             )
 
         remainder = text[len(matched_verb):].strip()
+        cleaned_remainder = re.sub(
+            r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
+            "",
+            remainder,
+            flags=re.IGNORECASE,
+        ).strip()
+        remainder_for_title = cleaned_remainder or remainder
+
         search_verbs = ("search", "find", "look up", "look for")
 
         if matched_verb in search_verbs:
@@ -383,7 +499,7 @@ class CognitiveEngine:
 
         verb_display = matched_verb.capitalize()
         goal_title = (
-            f"{verb_display} {remainder}" if remainder else verb_display
+            f"{verb_display} {remainder_for_title}" if remainder_for_title else verb_display
         )
 
         return Intent(
@@ -392,7 +508,7 @@ class CognitiveEngine:
             requires_action=True,
             action_type=action_type,
             goal_title=goal_title,
-            extracted_target=remainder,
+            extracted_target=remainder_for_title,
         )
 
     def _build_context(self, user_input: str) -> Context:

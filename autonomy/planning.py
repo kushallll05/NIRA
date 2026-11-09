@@ -110,6 +110,28 @@ class PlanningEngine:
             goal.active_plan = plan
             return plan
 
+        switch_target = self._extract_switch_tab_target(goal.title)
+        if not switch_target and goal.description:
+            switch_target = self._extract_switch_tab_target(goal.description)
+        if switch_target is not None:
+            plan = Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Switch to tab {switch_target}" if switch_target else "Switch to previous tab")],
+            )
+            goal.active_plan = plan
+            return plan
+
+        single_step = self._extract_direct_single_step(goal.title)
+        if not single_step and goal.description:
+            single_step = self._extract_direct_single_step(goal.description)
+        if single_step:
+            plan = Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=single_step)],
+            )
+            goal.active_plan = plan
+            return plan
+
         prompt = (
             "Create a practical, minimal step-by-step plan for this goal.\n\n"
             f"Goal: {goal.title}\n"
@@ -167,6 +189,24 @@ class PlanningEngine:
             return Plan(
                 goal_id=goal.goal_id,
                 steps=[PlanStep(description=f"Search YouTube for {yt_query}")],
+            )
+
+        switch_target = self._extract_switch_tab_target(goal.title)
+        if not switch_target and goal.description:
+            switch_target = self._extract_switch_tab_target(goal.description)
+        if switch_target is not None:
+            return Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Switch to tab {switch_target}" if switch_target else "Switch to previous tab")],
+            )
+
+        single_step = self._extract_direct_single_step(goal.title)
+        if not single_step and goal.description:
+            single_step = self._extract_direct_single_step(goal.description)
+        if single_step:
+            return Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=single_step)],
             )
 
         if not isinstance(response, str) or not response.strip():
@@ -282,12 +322,13 @@ class PlanningEngine:
     def _extract_youtube_search_query(text: str) -> str | None:
         yt_synonyms = r"(?:youtube|yotube|youtub|yt|you\s+tube)"
         patterns = (
-            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:and|then|to)?\s*(?:search\s+(?:for\s+)?|find|play)?\s*(.+)$",
-            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+search\s+(?:for\s+)?(.+)$",
-            rf"^(?:please\s+)?(?:search\s+(?:on|in)\s+{yt_synonyms}\s+(?:for\s+)?)(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:and|then|to)\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{yt_synonyms}\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:in|on|at|from)\s+{yt_synonyms}\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:search\s+(?:on|in)\s+{yt_synonyms}(?:\s+for)?\s+)(.+)$",
             rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for|play|watch|show)\s+(.+?)\s+(?:in|on|at|from)\s+{yt_synonyms}$",
-            rf"^(?:please\s+)?(?:search\s+for|search|find|play)\s+{yt_synonyms}\s+(?:for\s+)?(.+)$",
-            rf"^(?:please\s+)?(?:{yt_synonyms}\s+search\s+(?:for\s+)?)(.+)$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|play)\s+{yt_synonyms}(?:\s+for)?\s+(.+)$",
+            rf"^(?:please\s+)?(?:{yt_synonyms}\s+search(?:\s+for)?\s+)(.+)$",
         )
         for pattern in patterns:
             match = re.match(pattern, text.strip(), flags=re.IGNORECASE)
@@ -305,9 +346,81 @@ class PlanningEngine:
                     cleaned,
                     flags=re.IGNORECASE,
                 ).strip()
-                query = cleaned.strip("'\"") or raw_query
-                if query:
+                cleaned = re.sub(
+                    r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
+                    "",
+                    cleaned,
+                    flags=re.IGNORECASE,
+                ).strip()
+                query = cleaned.strip("'\"")
+                if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
                     return query
+        return None
+
+    @staticmethod
+    def _extract_switch_tab_target(text: str) -> str | None:
+        if not text:
+            return None
+        lowered = text.strip().lower()
+        if lowered in (
+            "switch back",
+            "switch tab",
+            "go back",
+            "switch to previous tab",
+            "switch to prev tab",
+            "previous tab",
+            "prev tab",
+        ):
+            return "previous"
+        if lowered in (
+            "switch to next tab",
+            "next tab",
+        ):
+            return "next"
+
+        match = re.match(
+            r"^(?:please\s+)?(?:switch\s+(?:back\s+)?(?:tab\s+)?(?:to\s+)?|switch\s+to\s+(?:tab\s+)?|switch\s+back\s+to\s+(?:the\s+)?(?:tab\s+)?|go\s+back\s+to\s+(?:the\s+)?(?:tab\s+)?)(?:the\s+)?(?:tab\s+)?['\"]?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)*)?['\"]?(?:\s+tab)?$",
+            lowered,
+        )
+        if match:
+            target = (match.group(1) or "").strip().strip("'\"")
+            if target.endswith(" tab"):
+                target = target[:-4].strip()
+            target = re.sub(
+                r"\s+(?:for\s+(?:me|us)|please|pls|now)$",
+                "",
+                target,
+                flags=re.IGNORECASE,
+            ).strip()
+            return target or "previous"
+        return None
+
+    @staticmethod
+    def _extract_direct_single_step(text: str) -> str | None:
+        if not text:
+            return None
+        lowered = text.strip().lower()
+
+        # Desktop commands
+        if re.match(r"^(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?(notepad|calc|calculator|paint|mspaint|explorer|file explorer|terminal|cmd|powershell|code|vscode|spotify)\b", lowered):
+            return text.strip()
+
+        if re.match(r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:the\s+)?([a-zA-Z0-9_.-]+)", lowered):
+            return text.strip()
+
+        if lowered in ("list apps", "list open apps", "list windows", "show open windows", "running apps"):
+            return "list apps"
+
+        if re.match(r"^(?:please\s+)?(minimize|maximize|restore)\s+(?:the\s+)?([a-zA-Z0-9_.-]+)", lowered):
+            return text.strip()
+
+        # File commands
+        if re.match(r"^(?:please\s+)?(?:list\s+files|list\s+directory|list\s+folder)", lowered):
+            return text.strip()
+
+        if re.match(r"^(?:please\s+)?(?:read\s+file|read\s+text\s+from|read\s+document|read\s+pdf|read\s+doc|file\s+info|delete\s+file)", lowered):
+            return text.strip()
+
         return None
 
     @staticmethod

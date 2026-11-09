@@ -309,4 +309,25 @@ def test_action_resolver_resolves_search_bar_and_open_and_search() -> None:
     assert res5.action.tool_name == "browser.open"
     assert res5.action.arguments["url"] == "https://www.youtube.com/results?search_query=spiderman+trailer"
 
+    # 6. "open youtube for me" -> opens homepage, does NOT search for "for me"
+    step6 = PlanStep(description="open youtube for me")
+    res6 = resolver.resolve(step6)
+    assert res6.success is True
+    assert res6.action.tool_name == "browser.open"
+    assert res6.action.arguments["url"] == "https://www.youtube.com/"
+
+    # 7. "open instagram for me" -> opens homepage
+    step7 = PlanStep(description="open instagram for me")
+    res7 = resolver.resolve(step7)
+    assert res7.success is True
+    assert res7.action.tool_name == "browser.open"
+    assert res7.action.arguments["url"] == "https://www.instagram.com/"
+
+    # 8. "in youtube search animal" -> searches YouTube for animal
+    step8 = PlanStep(description="in youtube search animal")
+    res8 = resolver.resolve(step8)
+    assert res8.success is True
+    assert res8.action.tool_name == "browser.open"
+    assert res8.action.arguments["url"] == "https://www.youtube.com/results?search_query=animal"
+
 
