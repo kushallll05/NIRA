@@ -274,6 +274,7 @@ class NiraCore:
 
         # Secure Vault
         self.vault = SecureVault(events=self.events)
+        self.cognitive_engine.vault = self.vault
         self.tool_registry.register(VaultStoreSecretTool(vault=self.vault))
         self.tool_registry.register(VaultGetSecretTool(vault=self.vault))
         self.tool_registry.register(VaultListSecretsTool(vault=self.vault))

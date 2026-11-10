@@ -1,5 +1,6 @@
 
 from dataclasses import dataclass
+import re
 
 from memory.manager import MemoryManager
 from memory.models import Memory
@@ -58,9 +59,25 @@ class MemoryFormation:
     EXPLICIT_MEMORY_MARKERS = (
         "remember that ",
         "remember this: ",
+        "remember this ",
+        "remember to ",
+        "remember ",
+        "save that ",
+        "save this: ",
+        "save this ",
+        "save ",
         "don't forget that ",
         "dont forget that ",
+        "don't forget ",
+        "dont forget ",
         "keep in mind that ",
+        "keep in mind ",
+        "note down that ",
+        "note that ",
+        "note down ",
+        "store that ",
+        "store this: ",
+        "store ",
     )
 
     CORRECTION_MARKERS = (
@@ -87,7 +104,16 @@ class MemoryFormation:
 
         for marker in self.EXPLICIT_MEMORY_MARKERS:
             if lowered.startswith(marker):
-                if text[len(marker):].strip():
+                remainder = text[len(marker):].strip()
+                if remainder:
+                    classified = self._classify(remainder.casefold())
+                    if classified:
+                        return MemoryDecision(
+                            True,
+                            memory_type=classified[0],
+                            importance=classified[1],
+                            reason=f"User explicitly requested memory: {classified[2]}",
+                        )
                     return MemoryDecision(
                         True,
                         memory_type="general",
@@ -141,6 +167,13 @@ class MemoryFormation:
         cls,
         lowered: str,
     ) -> tuple[str, float, str] | None:
+        if any(re.search(pat, lowered) for pat in (
+            r"(?:my\s+)?(?:\w+\s+)?password\s+(?:is|as|=|:)\s*\S+",
+            r"password\s+(?:for\s+)?\w+\s+(?:is|as|=|:)\s*\S+",
+            r"(?:api[_\-\s]?key|secret|token)\s+(?:is|as|=|:)\s*\S+",
+        )):
+            return "credential", 1.0, "Detected user credential or password."
+
         if lowered.startswith(cls.PREFERENCE_MARKERS):
             return "preference", 0.8, "Detected a user preference."
 

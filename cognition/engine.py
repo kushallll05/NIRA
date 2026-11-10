@@ -1,6 +1,7 @@
 
 import difflib
 import re
+from typing import Any
 
 from cognition.context import Context
 from cognition.intent import Intent
@@ -154,11 +155,13 @@ class CognitiveEngine:
         conversation: ConversationManager,
         memory: MemoryManager,
         memory_formation: MemoryFormation,
+        vault: Any | None = None,
     ) -> None:
         self.model = model
         self.conversation = conversation
         self.memory = memory
         self.memory_formation = memory_formation
+        self.vault = vault
 
     def respond(self, user_input: str) -> str:
         """Process a user message and generate Nira's response."""
@@ -308,12 +311,81 @@ class CognitiveEngine:
         return None
 
 
-    @staticmethod
     def _direct_conversation_response(
+        self,
         user_input: str,
         cue: str | None,
     ) -> str | None:
         """Give natural, specific replies to clear conversational cues."""
+
+        # Password / secret save: "save test password as 1234", "remember test password is 1234", etc.
+        save_pattern = (
+            r"^(?:save|remember(?:\s+that)?|store)?\s*(?:my\s+|the\s+)?"
+            r"(?:(\w+)\s+password|password\s+(?:for\s+)?(\w+))\s+"
+            r"(?:is|as|=|:)?\s*(\S+)$"
+        )
+        save_match = re.match(save_pattern, user_input.strip(), re.IGNORECASE)
+        if save_match:
+            target = (save_match.group(1) or save_match.group(2) or "default").lower()
+            secret_value = save_match.group(3)
+
+            # Persist to persistent memory
+            self.memory.remember(
+                content=f"{target} password is {secret_value}",
+                memory_type="credential",
+                importance=1.0,
+            )
+
+            # If SecureVault is available and unlocked, store in vault
+            vault_msg = ""
+            if getattr(self, "vault", None) is not None:
+                if not self.vault.is_locked:
+                    self.vault.store_secret(
+                        key=f"{target}_password",
+                        value=secret_value,
+                        category="password",
+                    )
+                    vault_msg = " and stored in Secure Vault"
+                elif self.vault.is_initialized:
+                    vault_msg = " (Note: Secure Vault is locked; unlock with master PIN to encrypt in vault)"
+
+            return f"Saved your {target} password{vault_msg}. You can ask for it anytime by saying 'what's {target} password'."
+
+        # Password / secret query: "whats test password", "what is test password", "show test password", "get test password"
+        query_pattern = (
+            r"^(?:whats|what\'s|what\s+is|show|get)\s+(?:the\s+|my\s+)?"
+            r"(?:(\w+)\s+password|password(?:\s+for\s+(\w+))?)\??$"
+        )
+        query_match = re.match(query_pattern, user_input.strip(), re.IGNORECASE)
+        if query_match:
+            target = (query_match.group(1) or query_match.group(2) or "default").lower()
+
+            # 1. Check Secure Vault first if available
+            if getattr(self, "vault", None) is not None and self.vault.is_initialized:
+                key_variants = [f"{target}_password", target, f"{target} password"]
+                if not self.vault.is_locked:
+                    for k in key_variants:
+                        val = self.vault.get_secret(k)
+                        if val is not None:
+                            return f"Your {target} password is: {val}"
+                else:
+                    return f"Your {target} password may be stored in the Secure Vault. Please unlock the vault with your master PIN to view it."
+
+            # 2. Check persistent long-term memory
+            memories = self.memory.search(f"{target} password", limit=5)
+            for m in memories:
+                ext_match = re.search(
+                    rf"(?:{re.escape(target)}\s+password|password\s+(?:for\s+)?{re.escape(target)})\s+(?:is|as|=|:)?\s*(\S+)",
+                    m.content,
+                    re.IGNORECASE,
+                )
+                if ext_match:
+                    return f"Your {target} password is: {ext_match.group(1)}"
+                if target in m.content.lower() and "password" in m.content.lower():
+                    return f"According to your saved memories: {m.content}"
+
+            # 3. Not found
+            return f"I don't have a saved {target} password in memory or the Secure Vault. You can save one by saying 'save {target} password as <value>'."
 
         text = user_input.strip().lower()
         normalized = text.replace("'", "").replace("?", "").strip()
