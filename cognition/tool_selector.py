@@ -1,4 +1,5 @@
 
+import difflib
 import json
 import re
 from dataclasses import dataclass
@@ -181,13 +182,19 @@ class ToolSelector:
                 arguments={"url": url},
             )
 
-        # 3. Known sites (YouTube, Instagram, Google, GitHub, etc.)
+        # 3. Known sites (YouTube, Instagram, Google, GitHub, etc.) or desktop applications
         site_match = re.match(
-            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+)(?:['\"])?(?:\s+(?:website|site|app|page))?(?:\s+for\s+(?:me|us))?(?:\s+(?:in|using)\s+browser(?:\s+navigation)?)?(?:\s+(?:please|now))?$",
+            r"^(?:please\s+)?(?:open|launch|start|run|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)*)(?:['\"])?(?:\s+(?:website|site|app|application|page))?(?:\s+in\s+(?:a\s+)?new\s+tab)?(?:\s+for\s+(?:me|us))?(?:\s+(?:in|using)\s+browser(?:\s+navigation)?)?(?:\s+(?:please|now))?$",
             lowered,
         )
         if site_match:
-            site_key = site_match.group(1).lower().rstrip(".!?")
+            raw_target = site_match.group(1).lower().rstrip(".!?")
+            cleaned_target = re.sub(
+                r"\s+(?:for\s+(?:me|us)|in\s+(?:a\s+)?new\s+tab|website|site|app|application|page|please|now)$",
+                "",
+                raw_target,
+            ).strip()
+            site_key = cleaned_target or raw_target
             tool_name = (
                 "browser.open"
                 if self.registry.has("browser.open")
@@ -199,23 +206,38 @@ class ToolSelector:
                     tool_name=tool_name,
                     arguments={"url": known_sites[site_key]},
                 )
-            if site_key in {
-                "notepad", "calc", "calculator", "paint", "mspaint",
-                "explorer", "file explorer", "terminal", "windows terminal",
-                "cmd", "powershell", "taskmgr", "task manager", "settings",
-                "control panel", "code", "vscode", "vs code", "spotify",
-            } and self.registry.has("desktop.launch_app"):
-                return self._build_action(
-                    instruction=instruction,
-                    tool_name="desktop.launch_app",
-                    arguments={"app_name": site_key},
-                )
             if "." in site_key:
                 url = site_key if site_key.startswith(("http://", "https://")) else f"https://{site_key}/"
                 return self._build_action(
                     instruction=instruction,
                     tool_name=tool_name,
                     arguments={"url": url},
+                )
+            # Fuzzy match against known sites or desktop apps
+            known_targets = (
+                "google", "chrome", "chromium", "whatsapp", "youtube",
+                "notepad", "calculator", "paint", "explorer", "terminal",
+                "powershell", "spotify", "discord", "slack", "teams",
+                "firefox", "edge", "settings", "vlc", "steam",
+                "instagram", "github", "reddit", "twitter", "facebook",
+            )
+            all_known = list(known_sites.keys()) + list(known_targets)
+            close_s = difflib.get_close_matches(site_key, all_known, n=1, cutoff=0.70)
+            if close_s:
+                matched_key = close_s[0]
+                if matched_key in known_sites:
+                    return self._build_action(
+                        instruction=instruction,
+                        tool_name=tool_name,
+                        arguments={"url": known_sites[matched_key]},
+                    )
+                site_key = matched_key
+
+            if self.registry.has("desktop.launch_app"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="desktop.launch_app",
+                    arguments={"app_name": site_key},
                 )
 
         # YouTube Search
@@ -313,6 +335,38 @@ class ToolSelector:
                 },
             )
 
+        # Google Search
+        google_search_patterns = (
+            r"^(?:please\s+)?(?:in|on|at|from)\s+(?:the\s+)?google\s+(?:search(?:\s+for)?|find|look\s+up|look\s+for)\s+(.+)$",
+            r"^(?:please\s+)?(?:search|find|look\s+up)\s+(?:on\s+|in\s+)?google(?:\s+for)?\s+(.+)$",
+            r"^(?:please\s+)?google\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+            r"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for)\s+(.+?)\s+(?:in|on|at|from)\s+google$",
+            r"^(?:please\s+)?(?:open|launch)\s+google\s+(?:and|then|to)\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+        )
+
+        for pattern in google_search_patterns:
+            match = re.match(pattern, text, flags=re.IGNORECASE)
+            if match:
+                raw_query = match.group(1).strip().strip("'\"")
+                query = clean_search_query(raw_query) or raw_query
+                if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
+                    if self.registry.has("browser.search"):
+                        return self._build_action(
+                            instruction=instruction,
+                            tool_name="browser.search",
+                            arguments={"query": query, "engine": "google"},
+                        )
+                    tool_name = (
+                        "browser.open"
+                        if self.registry.has("browser.open")
+                        else "browser.navigate"
+                    )
+                    return self._build_action(
+                        instruction=instruction,
+                        tool_name=tool_name,
+                        arguments={"url": f"https://www.google.com/search?q={quote_plus(query)}"},
+                    )
+
         # Direct URL Navigation
         url_match = re.match(
             r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to)\s+(https?://\S+)$",
@@ -349,14 +403,30 @@ class ToolSelector:
                         arguments={"query": query},
                     )
 
-        # Desktop: Close App
+        # Desktop: Close App / Browser Tab
         close_match = re.match(
-            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window))?(?:\s+for\s+(?:me|us))?$",
+            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window|tab))?(?:\s+for\s+(?:me|us))?$",
             lowered,
         )
-        if close_match and self.registry.has("desktop.close_app"):
+        if close_match:
             app_target = (close_match.group(1) or "").strip().strip("'\"")
-            if app_target:
+            if app_target in ("tab", "the tab", "current tab", "browser tab", "active tab") and self.registry.has("browser.close_tab"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="browser.close_tab",
+                    arguments={},
+                )
+            if app_target and self.registry.has("desktop.close_app"):
+                known_targets = (
+                    "google", "chrome", "chromium", "whatsapp", "youtube",
+                    "notepad", "calculator", "paint", "explorer", "terminal",
+                    "powershell", "spotify", "discord", "slack", "teams",
+                    "firefox", "edge", "settings", "vlc", "steam",
+                    "instagram", "github", "reddit", "twitter", "facebook",
+                )
+                close_t = difflib.get_close_matches(app_target.lower(), known_targets, n=1, cutoff=0.70)
+                if close_t:
+                    app_target = close_t[0]
                 return self._build_action(
                     instruction=instruction,
                     tool_name="desktop.close_app",

@@ -1,4 +1,5 @@
 
+import difflib
 import re
 
 from cognition.context import Context
@@ -102,6 +103,45 @@ _SYSTEM_KEYWORDS = (
     "txt",
     "doc",
     "document",
+    "whatsapp",
+    "chrome",
+    "browser",
+    "firefox",
+    "edge",
+    "discord",
+    "slack",
+    "spotify",
+    "vlc",
+    "steam",
+    "teams",
+)
+
+_KNOWN_TARGETS = (
+    "google",
+    "chrome",
+    "chromium",
+    "whatsapp",
+    "youtube",
+    "notepad",
+    "calculator",
+    "paint",
+    "explorer",
+    "terminal",
+    "powershell",
+    "spotify",
+    "discord",
+    "slack",
+    "teams",
+    "firefox",
+    "edge",
+    "settings",
+    "vlc",
+    "steam",
+    "instagram",
+    "github",
+    "reddit",
+    "twitter",
+    "facebook",
 )
 
 
@@ -446,6 +486,10 @@ class CognitiveEngine:
                 flags=re.IGNORECASE,
             ).strip() or raw_query
 
+            close_p = difflib.get_close_matches(platform, _KNOWN_TARGETS, n=1, cutoff=0.70)
+            if close_p:
+                platform = close_p[0]
+
             if platform in ("youtube", "yotube", "youtub", "yt", "you tube"):
                 platform_display = "YouTube"
             else:
@@ -483,6 +527,17 @@ class CognitiveEngine:
             flags=re.IGNORECASE,
         ).strip()
         remainder_for_title = cleaned_remainder or remainder
+
+        # Correct typos for single-word targets matching known apps/platforms (e.g. googel -> google, whatsap -> whatsapp)
+        clean_words = remainder_for_title.split()
+        if len(clean_words) == 1:
+            target_lower = clean_words[0].lower()
+            if target_lower not in _KNOWN_TARGETS:
+                close_target = difflib.get_close_matches(target_lower, _KNOWN_TARGETS, n=1, cutoff=0.70)
+                if close_target:
+                    canonical = close_target[0]
+                    brand_display = {"youtube": "YouTube", "whatsapp": "WhatsApp"}.get(canonical, canonical)
+                    remainder_for_title = brand_display
 
         search_verbs = ("search", "find", "look up", "look for")
 

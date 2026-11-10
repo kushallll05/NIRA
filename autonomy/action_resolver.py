@@ -1,3 +1,4 @@
+import difflib
 import re
 from dataclasses import dataclass
 from urllib.parse import quote_plus
@@ -113,6 +114,14 @@ class ActionResolver:
         "amazon": "https://www.amazon.com/",
     }
 
+    KNOWN_APP_TARGETS = (
+        "google", "chrome", "chromium", "whatsapp", "youtube",
+        "notepad", "calculator", "paint", "explorer", "terminal",
+        "powershell", "spotify", "discord", "slack", "teams",
+        "firefox", "edge", "settings", "vlc", "steam",
+        "instagram", "github", "reddit", "twitter", "facebook",
+    )
+
     def _resolve_description(
         self,
         description: str,
@@ -187,13 +196,19 @@ class ActionResolver:
                 description=description,
             )
 
-        # 3. Known sites (YouTube, Instagram, Google, GitHub, etc.)
+        # 3. Known sites (YouTube, Instagram, Google, GitHub, etc.) or desktop applications
         site_match = re.match(
-            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+)(?:['\"])?(?:\s+(?:website|site|app|page))?(?:\s+for\s+(?:me|us))?(?:\s+(?:in|using)\s+browser(?:\s+navigation)?)?(?:\s+(?:please|now))?$",
+            r"^(?:please\s+)?(?:open|launch|start|run|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)*)(?:['\"])?(?:\s+(?:website|site|app|application|page))?(?:\s+in\s+(?:a\s+)?new\s+tab)?(?:\s+for\s+(?:me|us))?(?:\s+(?:in|using)\s+browser(?:\s+navigation)?)?(?:\s+(?:please|now))?$",
             lowered,
         )
         if site_match:
-            site_key = site_match.group(1).lower().rstrip(".!?")
+            raw_target = site_match.group(1).lower().rstrip(".!?")
+            cleaned_target = re.sub(
+                r"\s+(?:for\s+(?:me|us)|in\s+(?:a\s+)?new\s+tab|website|site|app|application|page|please|now)$",
+                "",
+                raw_target,
+            ).strip()
+            site_key = cleaned_target or raw_target
             tool_name = (
                 "browser.open"
                 if self.registry.has("browser.open")
@@ -205,22 +220,30 @@ class ActionResolver:
                     arguments={"url": self.KNOWN_SITES[site_key]},
                     description=description,
                 )
-            if site_key in {
-                "notepad", "calc", "calculator", "paint", "mspaint",
-                "explorer", "file explorer", "terminal", "windows terminal",
-                "cmd", "powershell", "taskmgr", "task manager", "settings",
-                "control panel", "code", "vscode", "vs code", "spotify",
-            } and self.registry.has("desktop.launch_app"):
-                return Action(
-                    tool_name="desktop.launch_app",
-                    arguments={"app_name": site_key},
-                    description=description,
-                )
             if "." in site_key:
                 url = site_key if site_key.startswith(("http://", "https://")) else f"https://{site_key}/"
                 return Action(
                     tool_name=tool_name,
                     arguments={"url": url},
+                    description=description,
+                )
+            # Check for close typo matches against known sites or desktop apps
+            all_known = list(self.KNOWN_SITES.keys()) + list(self.KNOWN_APP_TARGETS)
+            close_s = difflib.get_close_matches(site_key, all_known, n=1, cutoff=0.70)
+            if close_s:
+                matched_key = close_s[0]
+                if matched_key in self.KNOWN_SITES:
+                    return Action(
+                        tool_name=tool_name,
+                        arguments={"url": self.KNOWN_SITES[matched_key]},
+                        description=description,
+                    )
+                site_key = matched_key
+
+            if self.registry.has("desktop.launch_app"):
+                return Action(
+                    tool_name="desktop.launch_app",
+                    arguments={"app_name": site_key},
                     description=description,
                 )
 
@@ -287,8 +310,9 @@ class ActionResolver:
                     )
 
         # Google Navigation
+        google_synonyms = r"(?:google|googel|googl|gogel)"
         google_open_patterns = (
-            r"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?google(?:['\"])?(?:\s+website)?(?:\s+(?:in|using)\s+browser\s+navigation)?$",
+            rf"^(?:please\s+)?(?:open|launch|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?{google_synonyms}(?:['\"])?(?:\s+website)?(?:\s+(?:in|using)\s+browser\s+navigation)?$",
         )
 
         if any(re.match(pattern, lowered) for pattern in google_open_patterns):
@@ -302,6 +326,38 @@ class ActionResolver:
                 arguments={"url": "https://www.google.com/"},
                 description=description,
             )
+
+        # Google Search
+        google_search_patterns = (
+            rf"^(?:please\s+)?(?:in|on|at|from)\s+(?:the\s+)?{google_synonyms}\s+(?:search(?:\s+for)?|find|look\s+up|look\s+for)\s+(.+)$",
+            rf"^(?:please\s+)?(?:search|find|look\s+up)\s+(?:on\s+|in\s+)?{google_synonyms}(?:\s+for)?\s+(.+)$",
+            rf"^(?:please\s+)?{google_synonyms}\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for)\s+(.+?)\s+(?:in|on|at|from)\s+{google_synonyms}$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{google_synonyms}\s+(?:and|then|to)\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+        )
+
+        for pattern in google_search_patterns:
+            match = re.match(pattern, text, flags=re.IGNORECASE)
+            if match:
+                raw_query = match.group(1).strip().strip("'\"")
+                query = clean_search_query(raw_query) or raw_query
+                if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
+                    if self.registry.has("browser.search"):
+                        return Action(
+                            tool_name="browser.search",
+                            arguments={"query": query, "engine": "google"},
+                            description=description,
+                        )
+                    tool_name = (
+                        "browser.open"
+                        if self.registry.has("browser.open")
+                        else "browser.navigate"
+                    )
+                    return Action(
+                        tool_name=tool_name,
+                        arguments={"url": f"https://www.google.com/search?q={quote_plus(query)}"},
+                        description=description,
+                    )
 
         # Generic Search Bar Entry (defaults to browser.search)
         generic_searchbar_patterns = (
@@ -324,8 +380,9 @@ class ActionResolver:
         # General Search
         search_patterns = (
             r"^(?:please\s+)?search\s+(?:the\s+web\s+)?for\s+(.+)$",
-            r"^(?:please\s+)?search\s+google\s+for\s+(.+)$",
-            r"^(?:please\s+)?search\s+(?:on\s+)?google\s+(.+)$",
+            r"^(?:please\s+)?search\s+for\s+(.+)$",
+            r"^(?:please\s+)?search\s+(.+)$",
+            r"^(?:please\s+)?find\s+(.+)$",
         )
 
         for pattern in search_patterns:
@@ -333,21 +390,30 @@ class ActionResolver:
             if match and self.registry.has("browser.search"):
                 raw_query = match.group(1).strip()
                 query = clean_search_query(raw_query) or raw_query
-                if query:
+                if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
                     return Action(
                         tool_name="browser.search",
                         arguments={"query": query},
                         description=description,
                     )
 
-        # Desktop: Close App
+        # Desktop: Close App / Browser Tab
         close_match = re.match(
-            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window))?(?:\s+for\s+(?:me|us))?$",
+            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window|tab))?(?:\s+for\s+(?:me|us))?$",
             lowered,
         )
-        if close_match and self.registry.has("desktop.close_app"):
+        if close_match:
             app_target = (close_match.group(1) or "").strip().strip("'\"")
-            if app_target:
+            if app_target in ("tab", "the tab", "current tab", "browser tab", "active tab") and self.registry.has("browser.close_tab"):
+                return Action(
+                    tool_name="browser.close_tab",
+                    arguments={},
+                    description=description,
+                )
+            if app_target and self.registry.has("desktop.close_app"):
+                close_t = difflib.get_close_matches(app_target.lower(), self.KNOWN_APP_TARGETS, n=1, cutoff=0.70)
+                if close_t:
+                    app_target = close_t[0]
                 return Action(
                     tool_name="desktop.close_app",
                     arguments={"target": app_target},

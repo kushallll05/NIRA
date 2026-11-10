@@ -189,3 +189,39 @@ def test_planning_engine_desktop_goal():
     assert len(plan.steps) == 1
     assert "notepad" in plan.steps[0].description.lower()
 
+
+def test_find_window_fuzzy_matching(desktop_controller):
+    fake_windows = [
+        (101, "who is nrziyaa - Google Search - Google Chrome"),
+        (102, "WhatsApp"),
+        (103, "Untitled - Notepad"),
+    ]
+
+    def mock_enum(handler, _):
+        for hwnd, title in fake_windows:
+            with patch("tools.desktop.controller.win32gui.IsWindowVisible", return_value=True), \
+                 patch("tools.desktop.controller.win32gui.GetWindowText", return_value=title):
+                handler(hwnd, None)
+
+    with patch("tools.desktop.controller.win32gui.EnumWindows", side_effect=mock_enum):
+        # Exact match
+        res_exact = desktop_controller.find_window("whatsapp")
+        assert res_exact is not None
+        assert res_exact[0] == 102
+
+        # Typo "googel" matches Google Chrome window
+        res_typo1 = desktop_controller.find_window("googel")
+        assert res_typo1 is not None
+        assert res_typo1[0] == 101
+
+        # Typo "whatsap" matches WhatsApp window
+        res_typo2 = desktop_controller.find_window("whatsap")
+        assert res_typo2 is not None
+        assert res_typo2[0] == 102
+
+        # Typo "notpad" matches Notepad window
+        res_typo3 = desktop_controller.find_window("notpad")
+        assert res_typo3 is not None
+        assert res_typo3[0] == 103
+
+

@@ -331,3 +331,112 @@ def test_action_resolver_resolves_search_bar_and_open_and_search() -> None:
     assert res8.action.arguments["url"] == "https://www.youtube.com/results?search_query=animal"
 
 
+class FakeDesktopLaunchTool(Tool):
+    name = "desktop.launch_app"
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        return ToolResult(
+            success=True,
+            tool_name=self.name,
+            verified=True,
+        )
+
+
+def test_action_resolver_resolves_desktop_apps_and_google_search() -> None:
+    registry = create_registry()
+    registry.register(FakeDesktopLaunchTool())
+    resolver = ActionResolver(registry)
+
+    # WhatsApp
+    res_wa1 = resolver.resolve(PlanStep(description="open whatsapp"))
+    assert res_wa1.success is True
+    assert res_wa1.action.tool_name == "desktop.launch_app"
+    assert res_wa1.action.arguments["app_name"] == "whatsapp"
+
+    res_wa2 = resolver.resolve(PlanStep(description="Open WhatsApp"))
+    assert res_wa2.success is True
+    assert res_wa2.action.tool_name == "desktop.launch_app"
+    assert res_wa2.action.arguments["app_name"] == "whatsapp"
+
+    # Chrome
+    res_ch1 = resolver.resolve(PlanStep(description="open chrome"))
+    assert res_ch1.success is True
+    assert res_ch1.action.tool_name == "desktop.launch_app"
+    assert res_ch1.action.arguments["app_name"] == "chrome"
+
+    res_ch2 = resolver.resolve(PlanStep(description="Open Chrome"))
+    assert res_ch2.success is True
+    assert res_ch2.action.tool_name == "desktop.launch_app"
+    assert res_ch2.action.arguments["app_name"] == "chrome"
+
+    # Google Search variations
+    res_g1 = resolver.resolve(PlanStep(description="Search Google for who is nazriya"))
+    assert res_g1.success is True
+    assert res_g1.action.tool_name == "browser.search"
+    assert res_g1.action.arguments["query"] == "who is nazriya"
+    assert res_g1.action.arguments["engine"] == "google"
+
+    res_g2 = resolver.resolve(PlanStep(description="in google find who is nazriya"))
+    assert res_g2.success is True
+    assert res_g2.action.tool_name == "browser.search"
+    assert res_g2.action.arguments["query"] == "who is nazriya"
+    assert res_g2.action.arguments["engine"] == "google"
+
+    res_g3 = resolver.resolve(PlanStep(description="search for who is nazriya in google"))
+    assert res_g3.success is True
+    assert res_g3.action.tool_name == "browser.search"
+    assert res_g3.action.arguments["query"] == "who is nazriya"
+    assert res_g3.action.arguments["engine"] == "google"
+
+    # General search
+    res_s = resolver.resolve(PlanStep(description="search animal movie trailer"))
+    assert res_s.success is True
+    assert res_s.action.tool_name == "browser.search"
+    assert res_s.action.arguments["query"] == "animal movie trailer"
+
+
+def test_action_resolver_resolves_typos_for_apps_and_sites() -> None:
+    registry = create_registry()
+    registry.register(FakeDesktopLaunchTool())
+
+    class FakeDesktopCloseTool(Tool):
+        name = "desktop.close_app"
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            return ToolResult(success=True, tool_name=self.name, verified=True)
+
+    registry.register(FakeDesktopCloseTool())
+    resolver = ActionResolver(registry)
+
+    # Typo close googel -> desktop.close_app(target="google")
+    res_cg = resolver.resolve(PlanStep(description="close googel"))
+    assert res_cg.success is True
+    assert res_cg.action.tool_name == "desktop.close_app"
+    assert res_cg.action.arguments["target"] == "google"
+
+    # Typo close whatsap -> desktop.close_app(target="whatsapp")
+    res_cw = resolver.resolve(PlanStep(description="close whatsap"))
+    assert res_cw.success is True
+    assert res_cw.action.tool_name == "desktop.close_app"
+    assert res_cw.action.arguments["target"] == "whatsapp"
+
+    # Typo open googel -> browser.open(google.com)
+    res_og = resolver.resolve(PlanStep(description="open googel"))
+    assert res_og.success is True
+    assert res_og.action.tool_name == "browser.open"
+    assert "google.com" in res_og.action.arguments["url"]
+
+    # Typo open whatsap -> desktop.launch_app(whatsapp)
+    res_ow = resolver.resolve(PlanStep(description="open whatsap"))
+    assert res_ow.success is True
+    assert res_ow.action.tool_name == "desktop.launch_app"
+    assert res_ow.action.arguments["app_name"] == "whatsapp"
+
+    # Typo in search: in googel search python
+    res_sg = resolver.resolve(PlanStep(description="in googel search python"))
+    assert res_sg.success is True
+    assert res_sg.action.tool_name == "browser.search"
+    assert res_sg.action.arguments["query"] == "python"
+    assert res_sg.action.arguments["engine"] == "google"
+
+
+

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+import difflib
 import os
 import re
 import shlex
@@ -127,10 +128,32 @@ class DesktopController:
         "edge": "msedge.exe",
         "microsoft edge": "msedge.exe",
         "spotify": "spotify.exe",
+        "whatsapp": "whatsapp:",
+        "whatsapp desktop": "whatsapp:",
+        "teams": "msteams:",
     }
 
     def __init__(self) -> None:
         self._user32 = ctypes.windll.user32 if hasattr(ctypes, "windll") else None
+
+    @staticmethod
+    def _find_app_path(app_name: str) -> str | None:
+        """Find the full executable path of an application from Windows Registry App Paths."""
+        try:
+            import winreg
+            candidates = [app_name, f"{app_name}.exe"]
+            for exe in candidates:
+                for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+                    try:
+                        key = winreg.OpenKey(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}")
+                        val, _ = winreg.QueryValueEx(key, "")
+                        if val and os.path.exists(val):
+                            return val
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return None
 
     # -------------------------------------------------------------------------
     # Application Management
@@ -146,23 +169,65 @@ class DesktopController:
                 error="Application name or path cannot be empty.",
             )
 
-        executable = self.KNOWN_APPS.get(clean_target, name_or_path.strip())
+        # 1. Known URI protocols (UWP / Windows Store apps)
+        protocol_apps = {
+            "whatsapp": "whatsapp:",
+            "whatsapp desktop": "whatsapp:",
+            "settings": "ms-settings:",
+            "ms-settings": "ms-settings:",
+            "teams": "msteams:",
+            "microsoft teams": "msteams:",
+            "mail": "mailto:",
+            "store": "ms-windows-store:",
+            "microsoft store": "ms-windows-store:",
+        }
+
+        # Fuzzy check against known apps / protocols if not directly recognized
+        all_known = list(protocol_apps.keys()) + list(self.KNOWN_APPS.keys())
+        if clean_target not in protocol_apps and clean_target not in self.KNOWN_APPS and not self._find_app_path(clean_target):
+            close = difflib.get_close_matches(clean_target, all_known, n=1, cutoff=0.70)
+            if close:
+                clean_target = close[0]
+
+        if clean_target in protocol_apps:
+            try:
+                os.startfile(protocol_apps[clean_target])
+                return ToolResult(
+                    success=True,
+                    tool_name="desktop.launch_app",
+                    message=f"Launched application '{name_or_path}'.",
+                    data={
+                        "app_name": name_or_path,
+                        "executable": protocol_apps[clean_target],
+                        "command": protocol_apps[clean_target],
+                    },
+                    verified=True,
+                )
+            except Exception:
+                pass  # Fall through to executable search
+
+        # 2. Check Windows Registry App Paths (e.g. Chrome, Firefox, Edge, etc.)
+        app_exe = self._find_app_path(clean_target)
+        executable = app_exe or self.KNOWN_APPS.get(clean_target, name_or_path.strip())
 
         try:
-            if executable.startswith("ms-settings:"):
+            if executable.startswith(("ms-settings:", "whatsapp:", "msteams:", "ms-windows-store:", "mailto:")):
                 os.startfile(executable)
                 cmd_str = executable
             else:
                 cmd = [executable]
                 if args:
                     cmd.extend(args)
-                subprocess.Popen(
-                    cmd,
-                    shell=True,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+                try:
+                    subprocess.Popen(
+                        cmd,
+                        shell=True,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                except Exception:
+                    os.startfile(executable)
                 cmd_str = " ".join(cmd)
 
             return ToolResult(
@@ -223,7 +288,7 @@ class DesktopController:
             )
 
     def find_window(self, target: str) -> tuple[int, str] | None:
-        """Find the best matching window handle and title for a target string."""
+        """Find the best matching window handle and title for a target string, supporting fuzzy and typo matching."""
         if not HAS_WIN32:
             return None
 
@@ -231,13 +296,13 @@ class DesktopController:
         if not clean:
             return None
 
-        candidates: list[tuple[int, str]] = []
+        all_windows: list[tuple[int, str]] = []
 
         def enum_handler(hwnd: int, _: Any) -> bool:
             if win32gui.IsWindowVisible(hwnd):
                 title = win32gui.GetWindowText(hwnd).strip()
-                if title and clean in title.lower():
-                    candidates.append((hwnd, title))
+                if title:
+                    all_windows.append((hwnd, title))
             return True
 
         try:
@@ -245,12 +310,82 @@ class DesktopController:
         except Exception:
             return None
 
-        if not candidates:
+        if not all_windows:
             return None
 
-        # Return the shortest matching title (most specific match)
-        candidates.sort(key=lambda item: len(item[1]))
-        return candidates[0]
+        # 1. Exact substring match
+        exact = [(hwnd, title) for hwnd, title in all_windows if clean in title.lower()]
+        if exact:
+            exact.sort(key=lambda item: len(item[1]))
+            return exact[0]
+
+        # 2. Known target aliases and common typo corrections (e.g. googel -> google)
+        known_targets = (
+            "google", "chrome", "chromium", "whatsapp", "youtube",
+            "notepad", "calculator", "paint", "explorer", "terminal",
+            "powershell", "spotify", "discord", "slack", "teams",
+            "firefox", "edge", "settings", "vlc", "steam",
+        )
+        close_targets = difflib.get_close_matches(clean, known_targets, n=1, cutoff=0.70)
+        if close_targets:
+            canonical = close_targets[0]
+            canonical_matches = [
+                (hwnd, title) for hwnd, title in all_windows
+                if canonical in title.lower()
+            ]
+            if canonical_matches:
+                canonical_matches.sort(key=lambda item: len(item[1]))
+                return canonical_matches[0]
+            if canonical == "chrome":
+                chromium_matches = [
+                    (hwnd, title) for hwnd, title in all_windows
+                    if "chromium" in title.lower()
+                ]
+                if chromium_matches:
+                    chromium_matches.sort(key=lambda item: len(item[1]))
+                    return chromium_matches[0]
+
+        # 3. Word-level similarity against window title tokens
+        fuzzy_scored: list[tuple[float, int, int, str]] = []
+        for hwnd, title in all_windows:
+            title_lower = title.lower()
+            tokens = re.findall(r"[a-zA-Z0-9]+", title_lower)
+            if not tokens:
+                continue
+
+            best_ratio = max(
+                (difflib.SequenceMatcher(None, clean, t).ratio() for t in tokens),
+                default=0.0,
+            )
+
+            token_prefix_match = any(
+                len(clean) >= 4 and (t.startswith(clean) or clean.startswith(t))
+                for t in tokens
+            )
+
+            effective_score = best_ratio
+            if token_prefix_match and effective_score < 0.8:
+                effective_score = max(effective_score, 0.8)
+
+            if effective_score >= 0.70:
+                fuzzy_scored.append((effective_score, len(title), hwnd, title))
+
+        if fuzzy_scored:
+            fuzzy_scored.sort(key=lambda item: (-item[0], item[1]))
+            return (fuzzy_scored[0][2], fuzzy_scored[0][3])
+
+        # 4. Whole-title similarity if target is a longer phrase
+        if len(clean) >= 4:
+            for hwnd, title in all_windows:
+                ratio = difflib.SequenceMatcher(None, clean, title.lower()).ratio()
+                if ratio >= 0.65:
+                    fuzzy_scored.append((ratio, len(title), hwnd, title))
+
+            if fuzzy_scored:
+                fuzzy_scored.sort(key=lambda item: (-item[0], item[1]))
+                return (fuzzy_scored[0][2], fuzzy_scored[0][3])
+
+        return None
 
     def switch_app(self, target: str) -> ToolResult:
         """Bring a matching application window to the foreground."""

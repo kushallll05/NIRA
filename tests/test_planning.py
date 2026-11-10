@@ -225,3 +225,33 @@ def test_planning_engine_open_youtube_for_me_does_not_search_for_me() -> None:
     assert "for me" not in plan.steps[0].description.lower()
     assert plan.steps[0].description == "Open YouTube"
 
+
+def test_planning_engine_google_search_and_desktop_apps() -> None:
+    planner = PlanningEngine(model=FakePlanningModel(response='{"steps": ["Should not be called"]}'))
+    manager = GoalManager()
+
+    # Google search
+    g1 = manager.add_goal(title="Search Google for who is nazriya", description="in google find who is nazriya")
+    p1 = planner.create_plan(g1)
+    assert len(p1.steps) == 1
+    assert p1.steps[0].description == "Search Google for who is nazriya"
+
+    # Google search
+    g2 = manager.add_goal(title="Search Google for animal movie trailer", description="google search animal movie trailer")
+    p2 = planner.create_plan(g2)
+    assert len(p2.steps) == 1
+    assert p2.steps[0].description == "Search Google for animal movie trailer"
+
+    # WhatsApp desktop app
+    g3 = manager.add_goal(title="Open whatsapp", description="open whatsapp")
+    p3 = planner.create_plan(g3)
+    assert len(p3.steps) == 1
+    assert p3.steps[0].description == "Open whatsapp"
+
+    # Chrome desktop app
+    g4 = manager.add_goal(title="Open chrome", description="open chrome")
+    p4 = planner.create_plan(g4)
+    assert len(p4.steps) == 1
+    assert p4.steps[0].description == "Open chrome"
+
+

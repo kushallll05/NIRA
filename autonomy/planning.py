@@ -1,4 +1,5 @@
 
+import difflib
 import json
 import re
 from dataclasses import dataclass, field
@@ -7,6 +8,7 @@ from uuid import uuid4
 from autonomy.goals import Goal
 from cognition.model import LanguageModel
 from tools.action import Action
+from tools.browser.browser import clean_search_query
 
 
 @dataclass
@@ -110,6 +112,19 @@ class PlanningEngine:
             goal.active_plan = plan
             return plan
 
+        google_query = self._extract_google_search_query(goal.title)
+        if not google_query and goal.description:
+            google_query = self._extract_google_search_query(goal.description)
+        if google_query:
+            is_google_explicit = "google" in (goal.title or "").lower() or "google" in (goal.description or "").lower()
+            step_desc = f"Search Google for {google_query}" if is_google_explicit else f"Search for {google_query}"
+            plan = Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=step_desc)],
+            )
+            goal.active_plan = plan
+            return plan
+
         switch_target = self._extract_switch_tab_target(goal.title)
         if not switch_target and goal.description:
             switch_target = self._extract_switch_tab_target(goal.description)
@@ -189,6 +204,17 @@ class PlanningEngine:
             return Plan(
                 goal_id=goal.goal_id,
                 steps=[PlanStep(description=f"Search YouTube for {yt_query}")],
+            )
+
+        google_query = self._extract_google_search_query(goal.title)
+        if not google_query and goal.description:
+            google_query = self._extract_google_search_query(goal.description)
+        if google_query:
+            is_google_explicit = "google" in (goal.title or "").lower() or "google" in (goal.description or "").lower()
+            step_desc = f"Search Google for {google_query}" if is_google_explicit else f"Search for {google_query}"
+            return Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=step_desc)],
             )
 
         switch_target = self._extract_switch_tab_target(goal.title)
@@ -358,6 +384,69 @@ class PlanningEngine:
         return None
 
     @staticmethod
+    def _extract_google_search_query(text: str) -> str | None:
+        if not text:
+            return None
+        lowered = text.strip().lower()
+        google_synonyms = r"(?:google|googel|googl|gogel)"
+
+        # 1. Platform-first: in/on/at/from google search/find <query>
+        p1 = re.match(
+            rf"^(?:please\s+)?(?:in|on|at|from)\s+(?:the\s+)?{google_synonyms}\s+(?:search\s+for|search|find|look\s+up|look\s+for)\s+(.+)$",
+            lowered,
+        )
+        if p1:
+            raw = p1.group(1).strip()
+            return clean_search_query(raw) or raw
+
+        # 2. Search Google for / Search on Google for <query>
+        p2 = re.match(
+            rf"^(?:please\s+)?search\s+(?:on\s+|in\s+)?{google_synonyms}(?:\s+for)?\s+(.+)$",
+            lowered,
+        )
+        if p2:
+            raw = p2.group(1).strip()
+            return clean_search_query(raw) or raw
+
+        # 3. Google search for <query>
+        p3 = re.match(
+            rf"^(?:please\s+)?{google_synonyms}\s+(?:search\s+for|search|find)\s+(.+)$",
+            lowered,
+        )
+        if p3:
+            raw = p3.group(1).strip()
+            return clean_search_query(raw) or raw
+
+        # 4. Search for <query> in/on Google
+        p4 = re.match(
+            rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up)\s+(.+?)\s+(?:in|on|at|from)\s+{google_synonyms}$",
+            lowered,
+        )
+        if p4:
+            raw = p4.group(1).strip()
+            return clean_search_query(raw) or raw
+
+        # 5. Open Google and search for <query>
+        p5 = re.match(
+            rf"^(?:please\s+)?(?:open|launch)\s+{google_synonyms}\s+(?:and|then|to)\s+(?:search\s+for|search|find|look\s+up)\s+(.+)$",
+            lowered,
+        )
+        if p5:
+            raw = p5.group(1).strip()
+            return clean_search_query(raw) or raw
+
+        # 6. Explicit web search: search the web for <query> / search web for <query>
+        p6 = re.match(
+            r"^(?:please\s+)?search\s+(?:the\s+web|the\s+internet|web)\s+(?:for\s+)?(.+)$",
+            lowered,
+        )
+        if p6 and "youtube" not in lowered:
+            raw = p6.group(1).strip()
+            return clean_search_query(raw) or raw
+
+        return None
+
+    @staticmethod
     def _extract_switch_tab_target(text: str) -> str | None:
         if not text:
             return None
@@ -401,12 +490,46 @@ class PlanningEngine:
             return None
         lowered = text.strip().lower()
 
-        # Desktop commands
-        if re.match(r"^(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?(notepad|calc|calculator|paint|mspaint|explorer|file explorer|terminal|cmd|powershell|code|vscode|spotify)\b", lowered):
-            return text.strip()
+        known_targets = (
+            "google", "chrome", "chromium", "whatsapp", "youtube",
+            "notepad", "calculator", "paint", "explorer", "terminal",
+            "powershell", "spotify", "discord", "slack", "teams",
+            "firefox", "edge", "settings", "vlc", "steam",
+            "instagram", "github", "reddit", "twitter", "facebook",
+        )
 
-        if re.match(r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:the\s+)?([a-zA-Z0-9_.-]+)", lowered):
-            return text.strip()
+        # Desktop commands
+        is_website = any(
+            k in lowered for k in (
+                "http://", "https://", "www.", ".com", ".org", ".net", ".io",
+                ".edu", ".gov", "youtube", "google", "instagram", "github",
+                "reddit", "twitter", "facebook", "linkedin", "netflix", "twitch", "amazon",
+            )
+        )
+        if not is_website:
+            app_match = re.match(
+                r"^(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)?)(?:\s+(?:app|application))?(?:\s+for\s+(?:me|us))?$",
+                lowered,
+            )
+            if app_match:
+                candidate = app_match.group(1).strip()
+                if candidate not in ("tab", "tabs", "browser", "window", "search"):
+                    close_c = difflib.get_close_matches(candidate.lower(), known_targets, n=1, cutoff=0.70)
+                    if close_c:
+                        candidate = close_c[0]
+                    return f"Open {candidate}"
+
+        close_match = re.match(
+            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:the\s+)?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)?)(?:\s+(?:app|application|window))?(?:\s+for\s+(?:me|us))?$",
+            lowered,
+        )
+        if close_match:
+            candidate = close_match.group(1).strip()
+            if candidate not in ("tab", "tabs", "browser"):
+                close_c = difflib.get_close_matches(candidate.lower(), known_targets, n=1, cutoff=0.70)
+                if close_c:
+                    candidate = close_c[0]
+                return f"Close {candidate}"
 
         if lowered in ("list apps", "list open apps", "list windows", "show open windows", "running apps"):
             return "list apps"
