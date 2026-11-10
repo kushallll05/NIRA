@@ -508,7 +508,7 @@ class PlanningEngine:
         )
         if not is_website:
             app_match = re.match(
-                r"^(?:please\s+)?(?:open|launch|start|run)\s+(?:the\s+)?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)?)(?:\s+(?:app|application))?(?:\s+for\s+(?:me|us))?$",
+                r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:open|launch|start|run)\s+(?:the\s+)?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)?)(?:\s+(?:app|application))?(?:\s+for\s+(?:me|us))?$",
                 lowered,
             )
             if app_match:
@@ -520,7 +520,7 @@ class PlanningEngine:
                     return f"Open {candidate}"
 
         close_match = re.match(
-            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:the\s+)?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)?)(?:\s+(?:app|application|window))?(?:\s+for\s+(?:me|us))?$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:close|quit|exit|kill|terminate)\s+(?:the\s+)?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)?)(?:\s+(?:app|application|window))?(?:\s+for\s+(?:me|us))?$",
             lowered,
         )
         if close_match:

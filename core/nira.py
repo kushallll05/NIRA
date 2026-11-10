@@ -62,6 +62,16 @@ from tools.files import (
     FileDeleteTool,
     FileReadDocumentTool,
 )
+from security.vault import SecureVault
+from tools.vault import (
+    VaultStoreSecretTool,
+    VaultGetSecretTool,
+    VaultListSecretsTool,
+    VaultDeleteSecretTool,
+    VaultUnlockTool,
+    VaultLockTool,
+    VaultStatusTool,
+)
 from cognition.tool_selector import ToolSelector
 from core.state.persistence import StateStore
 
@@ -261,6 +271,16 @@ class NiraCore:
         self.tool_registry.register(FileInfoTool(controller=self.file_controller))
         self.tool_registry.register(FileDeleteTool(controller=self.file_controller))
         self.tool_registry.register(FileReadDocumentTool(controller=self.file_controller))
+
+        # Secure Vault
+        self.vault = SecureVault(events=self.events)
+        self.tool_registry.register(VaultStoreSecretTool(vault=self.vault))
+        self.tool_registry.register(VaultGetSecretTool(vault=self.vault))
+        self.tool_registry.register(VaultListSecretsTool(vault=self.vault))
+        self.tool_registry.register(VaultDeleteSecretTool(vault=self.vault))
+        self.tool_registry.register(VaultUnlockTool(vault=self.vault))
+        self.tool_registry.register(VaultLockTool(vault=self.vault))
+        self.tool_registry.register(VaultStatusTool(vault=self.vault))
 
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,

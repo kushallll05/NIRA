@@ -184,7 +184,7 @@ class ToolSelector:
 
         # 3. Known sites (YouTube, Instagram, Google, GitHub, etc.) or desktop applications
         site_match = re.match(
-            r"^(?:please\s+)?(?:open|launch|start|run|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)*)(?:['\"])?(?:\s+(?:website|site|app|application|page))?(?:\s+in\s+(?:a\s+)?new\s+tab)?(?:\s+for\s+(?:me|us))?(?:\s+(?:in|using)\s+browser(?:\s+navigation)?)?(?:\s+(?:please|now))?$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:open|launch|start|run|visit|go to|navigate to|select)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)*)(?:['\"])?(?:\s+(?:website|site|app|application|page))?(?:\s+in\s+(?:a\s+)?new\s+tab)?(?:\s+for\s+(?:me|us))?(?:\s+(?:in|using)\s+browser(?:\s+navigation)?)?(?:\s+(?:please|now))?$",
             lowered,
         )
         if site_match:
@@ -405,7 +405,7 @@ class ToolSelector:
 
         # Desktop: Close App / Browser Tab
         close_match = re.match(
-            r"^(?:please\s+)?(?:close|quit|exit|kill|terminate)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window|tab))?(?:\s+for\s+(?:me|us))?$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:close|quit|exit|kill|terminate)\s+(?:['\"]?the\s+)?(?:['\"])?([a-zA-Z0-9_.-]+(?: [a-zA-Z0-9_.-]+)*)?(?:['\"])?(?:\s+(?:app|application|window|tab))?(?:\s+for\s+(?:me|us))?$",
             lowered,
         )
         if close_match:

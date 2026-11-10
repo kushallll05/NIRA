@@ -43,6 +43,15 @@ class FileController:
                 return True
         return False
 
+    def _is_vault_protected(self, path: Path) -> bool:
+        """Check if path falls within NIRA Secure Vault storage."""
+        try:
+            vault_dir = (self.base_directory / "data" / "vault").resolve()
+            resolved = path.resolve()
+            return resolved == vault_dir or vault_dir in resolved.parents
+        except Exception:
+            return False
+
     # -------------------------------------------------------------------------
     # Core File Operations
     # -------------------------------------------------------------------------
@@ -50,6 +59,13 @@ class FileController:
     def read_text(self, path: str, max_bytes: int = 1_000_000) -> ToolResult:
         """Read text from a file up to max_bytes."""
         resolved = self._resolve_path(path)
+
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.read_text",
+                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+            )
 
         if not resolved.exists():
             return ToolResult(
@@ -98,6 +114,13 @@ class FileController:
         """Write text to a file, creating parent directories if needed."""
         resolved = self._resolve_path(path)
 
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.write_text",
+                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+            )
+
         if self._is_protected(resolved):
             return ToolResult(
                 success=False,
@@ -139,6 +162,13 @@ class FileController:
         """Append text to a file, creating parent directories if needed."""
         resolved = self._resolve_path(path)
 
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.append_text",
+                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+            )
+
         if self._is_protected(resolved):
             return ToolResult(
                 success=False,
@@ -178,6 +208,13 @@ class FileController:
         """List files and folders in a directory."""
         resolved = self._resolve_path(path)
 
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.list_directory",
+                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+            )
+
         if not resolved.exists():
             return ToolResult(
                 success=False,
@@ -197,6 +234,8 @@ class FileController:
 
             iterator = resolved.rglob("*") if recursive else resolved.iterdir()
             for entry in iterator:
+                if self._is_vault_protected(entry):
+                    continue
                 if len(items) >= max_items:
                     break
                 try:
@@ -233,6 +272,13 @@ class FileController:
         """Get file or directory metadata."""
         resolved = self._resolve_path(path)
 
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.file_info",
+                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+            )
+
         if not resolved.exists():
             return ToolResult(
                 success=False,
@@ -268,6 +314,13 @@ class FileController:
     def delete_file(self, path: str) -> ToolResult:
         """Delete a file safely."""
         resolved = self._resolve_path(path)
+
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.delete_file",
+                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+            )
 
         if not resolved.exists():
             return ToolResult(
@@ -313,6 +366,13 @@ class FileController:
     def read_document(self, path: str, max_chars: int = 50_000) -> ToolResult:
         """Read and extract text from documents (Word, Excel, Text, PDF)."""
         resolved = self._resolve_path(path)
+
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.read_document",
+                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+            )
 
         if not resolved.exists():
             return ToolResult(

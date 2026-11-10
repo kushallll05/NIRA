@@ -15,6 +15,7 @@ class GuardianUIBridge:
         report = guardian.run_integrity_check()
         pending = self.get_pending_approvals()
         recent_audits = self.get_audit_records(limit=20)
+        vault = getattr(self.core, "vault", None)
 
         return {
             "health": {
@@ -31,6 +32,11 @@ class GuardianUIBridge:
             "pending_approvals": pending,
             "recent_audit_records": recent_audits,
             "policies": self.get_policies(),
+            "vault": {
+                "initialized": vault.is_initialized if vault else False,
+                "locked": vault.is_locked if vault else True,
+                "locked_out": vault.authenticator.is_locked_out() if vault else False,
+            },
         }
 
     def trigger_emergency_stop(self, reason: str = "User triggered emergency stop from UI") -> None:

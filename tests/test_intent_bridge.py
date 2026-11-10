@@ -167,6 +167,31 @@ class TestIntentClassification:
         assert intent.goal_title == "Search YouTube for animal"
         assert intent.extracted_target == "animal"
 
+    def test_conversational_fillers_trigger_action(self, tmp_path):
+        engine = make_engine(tmp_path)
+        for cmd in [
+            "sari open whatsapp",
+            "sari, open whatsapp",
+            "seri open chrome",
+            "accha in google search python",
+            "bro close google",
+            "machan open whatsapp",
+        ]:
+            intent = engine.understand_intent(cmd)
+            assert intent.requires_action, f"Failed for {cmd}"
+            assert intent.name == "action_request", f"Failed for {cmd}"
+
+    def test_conversational_questions_stay_chat(self, tmp_path):
+        engine = make_engine(tmp_path)
+        for cmd in [
+            "why open whatsapp",
+            "how to open whatsapp",
+            "what does open mean",
+        ]:
+            intent = engine.understand_intent(cmd)
+            assert not intent.requires_action, f"Failed for {cmd}"
+            assert intent.action_type == "chat", f"Failed for {cmd}"
+
 
 # ---------------------------------------------------------------------------
 # Part 2: NiraCore.chat → Goal bridge integration tests

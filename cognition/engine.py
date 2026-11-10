@@ -406,26 +406,94 @@ class CognitiveEngine:
         prefixes = (
             "hey nira, ",
             "hey nira ",
+            "hi nira, ",
+            "hi nira ",
+            "hello nira, ",
+            "hello nira ",
+            "yo nira, ",
+            "yo nira ",
+            "ok nira, ",
+            "ok nira ",
+            "okay nira, ",
+            "okay nira ",
+            "nira, ",
+            "nira ",
+            "sari, ",
+            "sari ",
+            "seri, ",
+            "seri ",
+            "sarle, ",
+            "sarle ",
+            "accha, ",
+            "accha ",
+            "theek hai, ",
+            "theek hai ",
+            "haan, ",
+            "haan ",
+            "bhai, ",
+            "bhai ",
+            "bro, ",
+            "bro ",
+            "dude, ",
+            "dude ",
+            "buddy, ",
+            "buddy ",
+            "sorry, ",
+            "sorry ",
+            "so, ",
+            "so ",
+            "then, ",
+            "then ",
+            "well, ",
+            "well ",
+            "alright, ",
+            "alright ",
+            "all right, ",
+            "all right ",
+            "sure, ",
+            "sure ",
+            "yeah, ",
+            "yeah ",
+            "yes, ",
+            "yes ",
+            "yep, ",
+            "yep ",
             "now, ",
             "now ",
+            "just, ",
             "just ",
             "can you please ",
             "could you please ",
+            "would you please ",
             "can you ",
             "can u ",
             "can uh ",
             "could you ",
             "could u ",
             "would you ",
+            "will you ",
+            "i want you to ",
+            "i need you to ",
+            "help me to ",
+            "help me ",
             "ok, ",
             "okay, ",
             "ok ",
             "okay ",
+            "please, ",
             "please ",
+            "pls, ",
+            "pls ",
+            "kindly, ",
             "kindly ",
+            "hey, ",
             "hey ",
-            "nira, ",
-            "nira ",
+            "hi, ",
+            "hi ",
+            "hello, ",
+            "hello ",
+            "yo, ",
+            "yo ",
         )
 
         while True:
@@ -476,6 +544,31 @@ class CognitiveEngine:
         )
 
         site_search = prep_search_match or direct_site_search_match
+        if not site_search:
+            _QUESTION_OR_NEGATION_WORDS = {
+                "why", "how", "what", "who", "when", "where",
+                "is", "are", "was", "were", "do", "does", "did",
+                "have", "has", "had", "dont", "don't", "never",
+                "stop", "if", "unless", "not", "no",
+            }
+            words = lowered.split(maxsplit=1)
+            text_split = text.split(maxsplit=1)
+            if len(words) == 2 and words[0] not in _QUESTION_OR_NEGATION_WORDS:
+                site_search_fallback = (
+                    re.match(
+                        r"^(?:in|on|at|from)\s+(?:the\s+)?([a-zA-Z0-9_.-]+)\s+(search\s+for|search|find|play|watch|look\s+up|look\s+for)\s+(.+)$",
+                        words[1],
+                    )
+                    or re.match(
+                        r"^([a-zA-Z0-9_.-]+)\s+(search\s+for|search|find|play|watch|look\s+up|look\s+for)\s+(.+)$",
+                        words[1],
+                    )
+                )
+                if site_search_fallback:
+                    site_search = site_search_fallback
+                    lowered = words[1]
+                    text = text_split[1] if len(text_split) == 2 else words[1]
+
         if site_search:
             platform = site_search.group(1).lower()
             raw_query = site_search.group(3).strip()
@@ -510,6 +603,23 @@ class CognitiveEngine:
             if re.match(rf"^{re.escape(verb)}(?:\s+|$)", lowered):
                 matched_verb = verb
                 break
+
+        if not matched_verb:
+            _QUESTION_OR_NEGATION_WORDS = {
+                "why", "how", "what", "who", "when", "where",
+                "is", "are", "was", "were", "do", "does", "did",
+                "have", "has", "had", "dont", "don't", "never",
+                "stop", "if", "unless", "not", "no",
+            }
+            words = lowered.split(maxsplit=1)
+            text_split = text.split(maxsplit=1)
+            if len(words) == 2 and words[0] not in _QUESTION_OR_NEGATION_WORDS:
+                for verb in _ACTION_VERBS:
+                    if re.match(rf"^{re.escape(verb)}(?:\s+|$)", words[1]):
+                        matched_verb = verb
+                        lowered = words[1]
+                        text = text_split[1] if len(text_split) == 2 else words[1]
+                        break
 
         if not matched_verb:
             return Intent(
