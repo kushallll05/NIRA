@@ -311,6 +311,28 @@ class CognitiveEngine:
         return None
 
 
+    @staticmethod
+    def _clean_conversational_input(text: str) -> str:
+        """Strip conversational, argumentative, or clarification openers before intent matching."""
+        cleaned = text.strip()
+        prefix_pat = (
+            r"^(?:(?:but\s+)?(?:i\s+said|i\s+told\s+you|like\s+i\s+said|actually|no|wait|listen)"
+            r"|hey\s+nira|hi\s+nira|ok\s+nira|hello\s+nira|sari|seri|accha|theek\s+hai|ok|okay|bro|dude)[\s,:]+"
+        )
+        return re.sub(prefix_pat, "", cleaned, flags=re.IGNORECASE).strip()
+
+    @staticmethod
+    def _clean_password_value(val: str) -> str:
+        """Strip enclosing quotes and conversational filler phrases from password values."""
+        val = val.strip().strip("'\"")
+        val = re.sub(
+            r"[\s,\.]+(?:save\s+it|save\s+that|remember\s+it|please|thanks?)$",
+            "",
+            val,
+            flags=re.IGNORECASE,
+        )
+        return val.strip().rstrip(".")
+
     def _direct_conversation_response(
         self,
         user_input: str,
@@ -318,23 +340,46 @@ class CognitiveEngine:
     ) -> str | None:
         """Give natural, specific replies to clear conversational cues."""
 
-        # Password / secret save: "save test password as 1234", "remember test password is 1234", etc.
+        PASSWORD_TOKEN_PAT = r"(?:passwords?|passords?|paswords?|passwrods?|passwards?|psswords?|passowrds?|pwds?)"
+        cleaned_input = self._clean_conversational_input(user_input)
+
+        # Password / secret save or update: "my insta passord is i love neha", "update my gmail password to I love Neha", etc.
         save_pattern = (
-            r"^(?:save|remember(?:\s+that)?|store)?\s*(?:my\s+|the\s+)?"
-            r"(?:(\w+)\s+password|password\s+(?:for\s+)?(\w+))\s+"
-            r"(?:is|as|=|:)?\s*(\S+)$"
+            r"^(?:save|remember(?:\s+that)?|store|update|change|set|reset)?\s*"
+            r"(?:my\s+|the\s+)?"
+            rf"(?:(\w+)\s+{PASSWORD_TOKEN_PAT}|{PASSWORD_TOKEN_PAT}\s+(?:for\s+)?(\w+))\s+"
+            r"(?:is|as|to|=|:)\s+(.+)$"
         )
-        save_match = re.match(save_pattern, user_input.strip(), re.IGNORECASE)
+        save_match = re.match(save_pattern, cleaned_input, re.IGNORECASE)
         if save_match:
             target = (save_match.group(1) or save_match.group(2) or "default").lower()
-            secret_value = save_match.group(3)
+            raw_val = save_match.group(3)
+            secret_value = self._clean_password_value(raw_val)
+            is_update = bool(re.match(r"^(?:update|change|reset)\b", cleaned_input, re.IGNORECASE))
 
-            # Persist to persistent memory
-            self.memory.remember(
-                content=f"{target} password is {secret_value}",
-                memory_type="credential",
-                importance=1.0,
-            )
+            # Update existing memory if found, otherwise create new
+            updated_existing = False
+            store = getattr(self.memory, "store", None)
+            if store and hasattr(store, "list_memories"):
+                try:
+                    for cand in store.list_memories(limit=1000):
+                        if (
+                            cand.memory_type == "credential"
+                            and target in cand.content.lower()
+                            and any(tok in cand.content.lower() for tok in ("password", "passord", "pasword"))
+                        ):
+                            cand.content = f"{target} password is {secret_value}"
+                            store.save(cand)
+                            updated_existing = True
+                except Exception:
+                    pass
+
+            if not updated_existing:
+                self.memory.remember(
+                    content=f"{target} password is {secret_value}",
+                    memory_type="credential",
+                    importance=1.0,
+                )
 
             # If SecureVault is available and unlocked, store in vault
             vault_msg = ""
@@ -349,14 +394,15 @@ class CognitiveEngine:
                 elif self.vault.is_initialized:
                     vault_msg = " (Note: Secure Vault is locked; unlock with master PIN to encrypt in vault)"
 
-            return f"Saved your {target} password{vault_msg}. You can ask for it anytime by saying 'what's {target} password'."
+            action_word = "updated" if is_update or updated_existing else "saved"
+            return f"Your {target} password has been {action_word} to: {secret_value}. You can ask for it anytime by saying 'what's {target} password'."
 
-        # Password / secret query: "whats test password", "what is test password", "show test password", "get test password"
+        # Password / secret query: "whats test password", "what is test password", "whats my insta passord", etc.
         query_pattern = (
-            r"^(?:whats|what\'s|what\s+is|show|get)\s+(?:the\s+|my\s+)?"
-            r"(?:(\w+)\s+password|password(?:\s+for\s+(\w+))?)\??$"
+            r"^(?:whats|what\'s|what\s+is|show|get|tell\s+me|give\s+me)\s+(?:the\s+|my\s+)?"
+            rf"(?:(\w+)\s+{PASSWORD_TOKEN_PAT}|{PASSWORD_TOKEN_PAT}(?:\s+for\s+(\w+))?)\??$"
         )
-        query_match = re.match(query_pattern, user_input.strip(), re.IGNORECASE)
+        query_match = re.match(query_pattern, cleaned_input, re.IGNORECASE)
         if query_match:
             target = (query_match.group(1) or query_match.group(2) or "default").lower()
 
@@ -373,15 +419,25 @@ class CognitiveEngine:
 
             # 2. Check persistent long-term memory
             memories = self.memory.search(f"{target} password", limit=5)
+            # Sort newest first
+            memories.sort(
+                key=lambda m: getattr(m, "created_at", None) or "",
+                reverse=True,
+            )
             for m in memories:
                 ext_match = re.search(
-                    rf"(?:{re.escape(target)}\s+password|password\s+(?:for\s+)?{re.escape(target)})\s+(?:is|as|=|:)?\s*(\S+)",
+                    rf"(?:(?:my\s+)?(?:{re.escape(target)}\s+{PASSWORD_TOKEN_PAT}|{PASSWORD_TOKEN_PAT}\s+(?:for\s+)?{re.escape(target)})\s+(?:is|as|to|=|:)\s*)(.+)$",
                     m.content,
                     re.IGNORECASE,
                 )
                 if ext_match:
-                    return f"Your {target} password is: {ext_match.group(1)}"
-                if target in m.content.lower() and "password" in m.content.lower():
+                    pwd = self._clean_password_value(ext_match.group(1))
+                    return f"Your {target} password is: {pwd}"
+                if target in m.content.lower() and any(tok in m.content.lower() for tok in ("password", "passord", "pasword")):
+                    parts = re.split(r"\s+(?:is|as|to|=|:)\s+", m.content, maxsplit=1)
+                    if len(parts) == 2:
+                        pwd = self._clean_password_value(parts[1])
+                        return f"Your {target} password is: {pwd}"
                     return f"According to your saved memories: {m.content}"
 
             # 3. Not found

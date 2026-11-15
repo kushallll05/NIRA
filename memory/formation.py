@@ -80,14 +80,24 @@ class MemoryFormation:
         "store ",
     )
 
+    PASSWORD_TOKEN_PAT = r"(?:passwords?|passords?|paswords?|passwrods?|passwards?|psswords?|passowrds?|pwds?)"
+
     CORRECTION_MARKERS = (
         "actually, ",
+        "actually ",
         "correction: ",
+        "correction ",
         "to correct that, ",
         "that's changed: ",
         "that has changed: ",
         "update: ",
+        "update ",
         "instead, ",
+        "instead ",
+        "but i said ",
+        "i said ",
+        "like i said ",
+        "i told you ",
     )
 
     def __init__(self, memory: MemoryManager) -> None:
@@ -168,9 +178,9 @@ class MemoryFormation:
         lowered: str,
     ) -> tuple[str, float, str] | None:
         if any(re.search(pat, lowered) for pat in (
-            r"(?:my\s+)?(?:\w+\s+)?password\s+(?:is|as|=|:)\s*\S+",
-            r"password\s+(?:for\s+)?\w+\s+(?:is|as|=|:)\s*\S+",
-            r"(?:api[_\-\s]?key|secret|token)\s+(?:is|as|=|:)\s*\S+",
+            rf"(?:my\s+)?(?:\w+\s+)?{cls.PASSWORD_TOKEN_PAT}\s+(?:is|as|to|=|:)\s*.+",
+            rf"{cls.PASSWORD_TOKEN_PAT}\s+(?:for\s+)?\w+\s+(?:is|as|to|=|:)\s*.+",
+            r"(?:api[_\-\s]?key|secret|token)\s+(?:is|as|to|=|:)\s*.+",
         )):
             return "credential", 1.0, "Detected user credential or password."
 
