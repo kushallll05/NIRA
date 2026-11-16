@@ -725,6 +725,31 @@ class CognitiveEngine:
                 extracted_target=query,
             )
 
+        # Real-time / latest news & developments inquiry:
+        # e.g. "what are the latest ai developments from the past 14 days?", "tell me about the latest AI news"
+        latest_match = re.match(
+            r"^(?:(?:what\s+(?:are|is)\s+(?:the\s+)?)|(?:tell\s+me\s+about\s+(?:the\s+)?))?(latest|recent|current)\s+(.+?)(?:\?|$)",
+            lowered,
+        )
+        if latest_match:
+            qualifier = latest_match.group(1)
+            raw_subject = latest_match.group(2).strip()
+            topic = re.sub(
+                r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
+                "",
+                raw_subject,
+                flags=re.IGNORECASE,
+            ).strip() or raw_subject
+            full_topic = f"{qualifier} {topic}".strip()
+            return Intent(
+                name="action_request",
+                confidence=0.88,
+                requires_action=True,
+                action_type="search",
+                goal_title=f"Research {full_topic}",
+                extracted_target=full_topic,
+            )
+
         matched_verb = ""
 
         for verb in _ACTION_VERBS:

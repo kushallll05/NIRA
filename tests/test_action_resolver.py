@@ -439,4 +439,46 @@ def test_action_resolver_resolves_typos_for_apps_and_sites() -> None:
     assert res_sg.action.arguments["engine"] == "google"
 
 
+def test_action_resolver_resolves_web_research_and_flexible_web_steps() -> None:
+    registry = create_registry()
+
+    class FakeWebResearchTool(Tool):
+        name = "learning.web_research"
+        argument_schema = {"topic": "string"}
+        def execute(self, arguments: dict[str, Any]) -> ToolResult:
+            return ToolResult(success=True, tool_name=self.name, data={"summary": "test", "sources": []})
+
+    registry.register(FakeWebResearchTool())
+    resolver = ActionResolver(registry)
+
+    # 1. Direct research step
+    res1 = resolver.resolve(PlanStep(description="Research how quantum computers work"))
+    assert res1.success is True
+    assert res1.action.tool_name == "learning.web_research"
+    assert res1.action.arguments["topic"] == "how quantum computers work"
+
+    # 2. Find sources step
+    res2 = resolver.resolve(PlanStep(description="Find three reliable sources explaining how quantum computers work"))
+    assert res2.success is True
+    assert res2.action.tool_name == "learning.web_research"
+    assert "quantum computers" in res2.action.arguments["topic"]
+
+    # 3. Visit official website of IBM
+    res3 = resolver.resolve(PlanStep(description="Visit the official website of IBM, a leading provider of quantum computing technology."))
+    assert res3.success is True
+    assert res3.action.tool_name == "browser.open"
+    assert "ibm.com" in res3.action.arguments["url"]
+
+    # 4. Explore quantum computing section on Google AI Hub
+    res4 = resolver.resolve(PlanStep(description="Explore the Quantum Computing section on the website of Google's AI Hub for insights."))
+    assert res4.success is True
+    assert res4.action.tool_name in ("learning.web_research", "browser.search")
+
+    # 5. Visit latest AI news
+    res5 = resolver.resolve(PlanStep(description="Visit the latest AI news from top tech websites like TechCrunch and Wired, as they often have the most recent developments and updates."))
+    assert res5.success is True
+    assert res5.action.tool_name in ("learning.web_research", "browser.search")
+
+
+
 

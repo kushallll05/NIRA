@@ -247,6 +247,90 @@ class ActionResolver:
                     description=description,
                 )
 
+        # Learning: Web Research
+        research_match = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:research|web\s+research|learn\s+about|do\s+research\s+on|gather\s+info(?:rmation)?\s+(?:on|about)|find\s+info(?:rmation)?\s+(?:on|about)|look\s+up\s+info(?:rmation)?\s+(?:on|about)|find\s+sources\s+(?:on|about|for|explaining)|find\s+(?:\w+\s+)?(?:reliable\s+)?sources\s+(?:on|about|for|explaining))\s+(.+)$",
+            lowered,
+        )
+        if research_match:
+            raw_topic = research_match.group(1).strip().strip("'\"")
+            clean_topic = re.sub(r"[\.!?]+$", "", raw_topic).strip()
+            if self.registry.has("learning.web_research"):
+                return Action(
+                    tool_name="learning.web_research",
+                    arguments={"topic": clean_topic},
+                    description=description,
+                )
+            if self.registry.has("browser.search"):
+                return Action(
+                    tool_name="browser.search",
+                    arguments={"query": clean_topic},
+                    description=description,
+                )
+
+        # Flexible Website Navigation: e.g. "Visit the official website of IBM, a leading provider..."
+        visit_website_match = re.match(
+            r"^(?:(?:please|now|just)\s+)*(?:visit|explore|go\s+to|navigate\s+to|open|check)\s+(?:the\s+)?(?:official\s+)?(?:website|site|page|portal)\s+(?:of\s+|for\s+)?['\"]?([a-zA-Z0-9_.-]+)['\"]?(?:[,\s].*)?$",
+            lowered,
+        )
+        if visit_website_match:
+            target_entity = visit_website_match.group(1).lower().strip()
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            if target_entity in self.KNOWN_SITES:
+                return Action(
+                    tool_name=tool_name,
+                    arguments={"url": self.KNOWN_SITES[target_entity]},
+                    description=description,
+                )
+            if "." in target_entity:
+                url = target_entity if target_entity.startswith(("http://", "https://")) else f"https://{target_entity}/"
+                return Action(
+                    tool_name=tool_name,
+                    arguments={"url": url},
+                    description=description,
+                )
+            if self.registry.has("browser.open"):
+                return Action(
+                    tool_name="browser.open",
+                    arguments={"url": f"https://www.{target_entity}.com/"},
+                    description=description,
+                )
+            if self.registry.has("browser.search"):
+                return Action(
+                    tool_name="browser.search",
+                    arguments={"query": f"{target_entity} official website"},
+                    description=description,
+                )
+
+        # Freeform web explore/visit clauses:
+        # e.g. "Explore the Quantum Computing section on the website of Google's AI Hub for insights."
+        # e.g. "Visit the latest AI news from top tech websites like TechCrunch and Wired, as they often have the most recent developments and updates."
+        explore_match = re.match(
+            r"^(?:(?:please|now|just)\s+)*(?:explore|visit|read|check|browse)\s+(?:the\s+)?(.+?)(?:\s+for\s+.*)?$",
+            lowered,
+        )
+        if explore_match:
+            explore_target = explore_match.group(1).strip()
+            clean_query = re.sub(r",\s*as\s+they.*$", "", explore_target, flags=re.IGNORECASE)
+            clean_query = re.sub(r",\s*a\s+leading.*$", "", clean_query, flags=re.IGNORECASE)
+            clean_query = re.sub(r"\s+for\s+(?:insights|more\s+information|details|updates).*$", "", clean_query, flags=re.IGNORECASE).strip()
+            if self.registry.has("learning.web_research") and any(k in clean_query for k in ("latest", "news", "sources", "developments", "quantum", "computing", "ai")):
+                return Action(
+                    tool_name="learning.web_research",
+                    arguments={"topic": clean_query},
+                    description=description,
+                )
+            if self.registry.has("browser.search"):
+                return Action(
+                    tool_name="browser.search",
+                    arguments={"query": clean_query},
+                    description=description,
+                )
+
         # YouTube Search
         yt_synonyms = r"(?:youtube|yotube|youtub|yt|you\s+tube)"
         youtube_search_patterns = (
@@ -515,5 +599,22 @@ class ActionResolver:
                 arguments={"path": file_path},
                 description=description,
             )
+
+        # Fallback for search or research phrases that didn't hit strict patterns
+        words_set = set(re.findall(r"\w+", lowered))
+        if words_set.intersection({"research", "learn", "sources"}):
+            if self.registry.has("learning.web_research"):
+                return Action(
+                    tool_name="learning.web_research",
+                    arguments={"topic": text},
+                    description=description,
+                )
+        if words_set.intersection({"search", "find", "explore", "visit", "browse", "website"}):
+            if self.registry.has("browser.search"):
+                return Action(
+                    tool_name="browser.search",
+                    arguments={"query": text},
+                    description=description,
+                )
 
         return None

@@ -95,6 +95,16 @@ class NiraInternalLoop:
                 "waiting_for_approval": (
                     execution_result.waiting_for_approval
                 ),
+                "result_data": (
+                    execution_result.last_result.data
+                    if execution_result.last_result is not None
+                    else None
+                ),
+                "result_message": (
+                    execution_result.last_result.message
+                    if execution_result.last_result is not None
+                    else None
+                ),
             }
 
             # Approval is a paused state, not an execution failure.

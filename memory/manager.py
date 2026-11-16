@@ -1,6 +1,7 @@
 
 from memory.models import Memory
 from memory.retriever import MemoryRetriever
+from memory.semantic import SemanticMemoryStore
 from memory.store import MemoryStore
 
 
@@ -10,9 +11,21 @@ class MemoryManager:
     def __init__(
         self,
         store: MemoryStore | None = None,
+        semantic_store: SemanticMemoryStore | None = None,
     ) -> None:
         self.store = store or MemoryStore()
-        self.retriever = MemoryRetriever(self.store)
+        if semantic_store is not None:
+            self.semantic_store = semantic_store
+        elif hasattr(self.store, "database_path"):
+            sem_path = self.store.database_path.parent / "semantic_memory.db"
+            self.semantic_store = SemanticMemoryStore(database_path=sem_path)
+        else:
+            self.semantic_store = SemanticMemoryStore()
+
+        self.retriever = MemoryRetriever(
+            store=self.store,
+            semantic_store=self.semantic_store,
+        )
 
     @staticmethod
     def _normalize(content: str) -> str:
@@ -56,6 +69,11 @@ class MemoryManager:
                         float(importance),
                     )
                     self.store.save(existing)
+                    if self.semantic_store:
+                        try:
+                            self.semantic_store.index_memory(existing.memory_id, existing.content)
+                        except Exception:
+                            pass
 
                 return existing
 
@@ -66,6 +84,11 @@ class MemoryManager:
             metadata=incoming_metadata,
         )
         self.store.save(memory)
+        if self.semantic_store:
+            try:
+                self.semantic_store.index_memory(memory.memory_id, memory.content)
+            except Exception:
+                pass
         return memory
 
     def get(self, memory_id: str) -> Memory | None:

@@ -240,6 +240,78 @@ class ToolSelector:
                     arguments={"app_name": site_key},
                 )
 
+        # Learning: Web Research
+        research_match = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:research|web\s+research|learn\s+about|do\s+research\s+on|gather\s+info(?:rmation)?\s+(?:on|about)|find\s+info(?:rmation)?\s+(?:on|about)|look\s+up\s+info(?:rmation)?\s+(?:on|about)|find\s+sources\s+(?:on|about|for|explaining)|find\s+(?:\w+\s+)?(?:reliable\s+)?sources\s+(?:on|about|for|explaining))\s+(.+)$",
+            lowered,
+        )
+        if research_match:
+            raw_topic = research_match.group(1).strip().strip("'\"")
+            clean_topic = re.sub(r"[\.!?]+$", "", raw_topic).strip()
+            if self.registry.has("learning.web_research"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="learning.web_research",
+                    arguments={"topic": clean_topic},
+                )
+            if self.registry.has("browser.search"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="browser.search",
+                    arguments={"query": clean_topic},
+                )
+
+        # Learning: Query Knowledge
+        query_kb_match = re.match(
+            r"^(?:please\s+)?(?:query\s+knowledge|check\s+knowledge|what\s+did\s+you\s+learn\s+about)\s+(.+)$",
+            lowered,
+        )
+        if query_kb_match and self.registry.has("learning.query_knowledge"):
+            topic = query_kb_match.group(1).strip().strip("'\"")
+            return self._build_action(
+                instruction=instruction,
+                tool_name="learning.query_knowledge",
+                arguments={"topic": topic},
+            )
+
+        # Flexible Website Navigation: e.g. "Visit the official website of IBM..."
+        visit_website_match = re.match(
+            r"^(?:(?:please|now|just)\s+)*(?:visit|explore|go\s+to|navigate\s+to|open|check)\s+(?:the\s+)?(?:official\s+)?(?:website|site|page|portal)\s+(?:of\s+|for\s+)?['\"]?([a-zA-Z0-9_.-]+)['\"]?(?:[,\s].*)?$",
+            lowered,
+        )
+        if visit_website_match:
+            target_entity = visit_website_match.group(1).lower().strip()
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            if target_entity in known_sites:
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments={"url": known_sites[target_entity]},
+                )
+            if "." in target_entity:
+                url = target_entity if target_entity.startswith(("http://", "https://")) else f"https://{target_entity}/"
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments={"url": url},
+                )
+            if self.registry.has("browser.open"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="browser.open",
+                    arguments={"url": f"https://www.{target_entity}.com/"},
+                )
+            if self.registry.has("browser.search"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="browser.search",
+                    arguments={"query": f"{target_entity} official website"},
+                )
+
         # YouTube Search
         yt_synonyms = r"(?:youtube|yotube|youtub|yt|you\s+tube)"
         youtube_search_patterns = (

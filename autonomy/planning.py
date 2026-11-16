@@ -147,6 +147,17 @@ class PlanningEngine:
             goal.active_plan = plan
             return plan
 
+        research_query = self._extract_research_query(goal.title)
+        if not research_query and goal.description:
+            research_query = self._extract_research_query(goal.description)
+        if research_query:
+            plan = Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Research {research_query}")],
+            )
+            goal.active_plan = plan
+            return plan
+
         prompt = (
             "Create a practical, minimal step-by-step plan for this goal.\n\n"
             f"Goal: {goal.title}\n"
@@ -233,6 +244,15 @@ class PlanningEngine:
             return Plan(
                 goal_id=goal.goal_id,
                 steps=[PlanStep(description=single_step)],
+            )
+
+        research_query = self._extract_research_query(goal.title)
+        if not research_query and goal.description:
+            research_query = self._extract_research_query(goal.description)
+        if research_query:
+            return Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Research {research_query}")],
             )
 
         if not isinstance(response, str) or not response.strip():
@@ -447,6 +467,56 @@ class PlanningEngine:
         return None
 
     @staticmethod
+    def _extract_research_query(text: str) -> str | None:
+        if not text:
+            return None
+        raw_text = text.strip()
+
+        # 1. Direct research / web research / learn about <topic>
+        p1 = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:research|web\s+research|learn\s+about|do\s+research\s+on)\s+(.+)$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p1:
+            raw = p1.group(1).strip().strip("'\"")
+            return re.sub(r"[\.!?]+$", "", raw).strip()
+
+        # 2. Find [N] [reliable] sources explaining/about/on/for <topic>
+        p2 = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:find|search\s+for|look\s+for|get)\s+(?:\w+\s+)?(?:reliable\s+|good\s+)?sources\s+(?:explaining|about|on|for)\s+(.+)$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p2:
+            raw = p2.group(1).strip().strip("'\"")
+            return re.sub(r"[\.!?]+$", "", raw).strip()
+
+        # 3. Find info / information on/about <topic>
+        p3 = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:find|look\s+up|gather)\s+(?:info|information)\s+(?:on|about|for)\s+(.+)$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p3:
+            raw = p3.group(1).strip().strip("'\"")
+            return re.sub(r"[\.!?]+$", "", raw).strip()
+
+        # 4. What are the latest / recent developments / news in/on <topic>
+        p4 = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:(?:what\s+(?:are|is)\s+(?:the\s+)?)?|(?:tell\s+me\s+about\s+(?:the\s+)?))?(latest|recent|current)\s+(.+)$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p4:
+            qualifier = p4.group(1).lower()
+            raw = p4.group(2).strip().strip("'\"")
+            cleaned = re.sub(r"[\.!?]+$", "", raw).strip()
+            return f"{qualifier} {cleaned}"
+
+        return None
+
+    @staticmethod
     def _extract_switch_tab_target(text: str) -> str | None:
         if not text:
             return None
@@ -593,7 +663,10 @@ class PlanningEngine:
             "You are Nira's planning component. "
             "Break goals into clear, practical, ordered steps. "
             "Prefer the shortest executable plan. "
+            "For researching topics, finding sources, or looking up facts, "
+            "use a single step: 'Research <topic>'. "
             "For website navigation, use direct browser navigation. "
+            "For web searches, use 'Search Google for <query>'. "
             "Never create redundant clicks, app-icon actions, or "
             "unnecessary follow-up steps after successful navigation. "
             "Only use actions supported by available tools. "

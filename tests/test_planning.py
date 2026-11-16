@@ -255,3 +255,36 @@ def test_planning_engine_google_search_and_desktop_apps() -> None:
     assert p4.steps[0].description == "Open chrome"
 
 
+def test_planning_engine_research_queries() -> None:
+    planner = PlanningEngine(model=FakePlanningModel(response='{"steps": ["Should not be called"]}'))
+    manager = GoalManager()
+
+    # Find sources
+    g1 = manager.add_goal(
+        title="Find three reliable sources explaining how quantum computers work.",
+        description="Find three reliable sources explaining how quantum computers work.",
+    )
+    p1 = planner.create_plan(g1)
+    assert len(p1.steps) == 1
+    assert p1.steps[0].description == "Research how quantum computers work"
+
+    # Latest developments
+    g2 = manager.add_goal(
+        title="What are the latest AI developments from the past 14 days?",
+        description="What are the latest AI developments from the past 14 days?",
+    )
+    p2 = planner.create_plan(g2)
+    assert len(p2.steps) == 1
+    assert p2.steps[0].description == "Research latest AI developments from the past 14 days"
+
+    # Direct research
+    g3 = manager.add_goal(
+        title="Research the history of space travel",
+        description="Research the history of space travel",
+    )
+    p3 = planner.create_plan(g3)
+    assert len(p3.steps) == 1
+    assert p3.steps[0].description == "Research the history of space travel"
+
+
+

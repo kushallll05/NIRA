@@ -1,0 +1,172 @@
+"""Web searcher for NIRA Web Learning.
+
+Performs web searches using DuckDuckGo HTML parsing or direct HTTP retrieval,
+returning structured search results with URLs, titles, and snippets.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import html
+import re
+from typing import Any
+from urllib.parse import quote_plus, unquote
+
+import requests
+
+
+@dataclass
+class SearchResult:
+    """Represents a single web search hit."""
+
+    title: str
+    url: str
+    snippet: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "title": self.title,
+            "url": self.url,
+            "snippet": self.snippet,
+        }
+
+
+class WebSearcher:
+    """Executes search queries and extracts candidate links and snippets."""
+
+    SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/"
+    USER_AGENT = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36 NiraWebLearning/1.0"
+    )
+
+    def __init__(self, timeout: float = 10.0) -> None:
+        self.timeout = timeout
+        self.session = requests.Session()
+        self.session.headers.update({"User-Agent": self.USER_AGENT})
+
+    def search(self, query: str, max_results: int = 5) -> list[SearchResult]:
+        """Perform a web search and return the top search results."""
+        if not query or not query.strip():
+            return []
+
+        clean_query = query.strip()
+        try:
+            response = self.session.post(
+                self.SEARCH_ENDPOINT,
+                data={"q": clean_query},
+                timeout=self.timeout,
+            )
+            if response.status_code != 200:
+                return []
+
+            return self._parse_duckduckgo_html(response.text, max_results=max_results)
+        except Exception:
+            return []
+
+    def fetch_url(self, url: str, max_bytes: int = 500_000) -> str:
+        """Fetch raw HTML content from a URL safely."""
+        if not url or not (url.startswith("http://") or url.startswith("https://")):
+            return ""
+
+        try:
+            response = self.session.get(
+                url,
+                timeout=self.timeout,
+                stream=True,
+            )
+            if response.status_code != 200:
+                return ""
+
+            chunks = []
+            total = 0
+            for chunk in response.iter_content(chunk_size=16384, decode_unicode=True):
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+                if total >= max_bytes:
+                    break
+
+            return "".join(chunks)
+        except Exception:
+            return ""
+
+    def _parse_duckduckgo_html(
+        self,
+        raw_html: str,
+        max_results: int = 5,
+    ) -> list[SearchResult]:
+        """Extract results from DuckDuckGo HTML response."""
+        results: list[SearchResult] = []
+
+        # Results are inside <div class="result ..."> or links with class="result__snippet"
+        # Match result links: <a class="result__url" href="..."> or <a class="result__snippet" href="...">
+        blocks = re.findall(
+            r'<div[^>]*class="[^"]*result__body[^"]*"[^>]*>(.*?)</div>\s*</div>',
+            raw_html,
+            flags=re.DOTALL,
+        )
+
+        for block in blocks:
+            if len(results) >= max_results:
+                break
+
+            # Extract title and URL
+            title_match = re.search(
+                r'<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+                block,
+                flags=re.DOTALL,
+            ) or re.search(
+                r'<a[^>]*class="[^"]*result__title[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+                block,
+                flags=re.DOTALL,
+            )
+
+            # Fallback title link
+            if not title_match:
+                title_match = re.search(
+                    r'<a[^>]*href="([^"]+)"[^>]*class="[^"]*result__a[^"]*"[^>]*>(.*?)</a>',
+                    block,
+                    flags=re.DOTALL,
+                )
+
+            if not title_match:
+                continue
+
+            raw_url = title_match.group(1)
+            raw_title = title_match.group(2)
+
+            # Decode DuckDuckGo redirect url if needed (/l/?kh=-1&uddg=...)
+            url = self._clean_duckduckgo_url(raw_url)
+            title = self._clean_tags(raw_title)
+
+            # Extract snippet
+            snippet_match = re.search(
+                r'<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>',
+                block,
+                flags=re.DOTALL,
+            )
+            snippet = self._clean_tags(snippet_match.group(1)) if snippet_match else ""
+
+            if url and title:
+                results.append(SearchResult(title=title, url=url, snippet=snippet))
+
+        return results
+
+    @staticmethod
+    def _clean_duckduckgo_url(raw_url: str) -> str:
+        """Extract target URL from DuckDuckGo redirect path."""
+        if "uddg=" in raw_url:
+            match = re.search(r"uddg=([^&]+)", raw_url)
+            if match:
+                return unquote(match.group(1))
+        return raw_url
+
+    @staticmethod
+    def _clean_tags(text: str) -> str:
+        """Remove HTML tags and unescape entities."""
+        cleaned = re.sub(r"<[^>]+>", "", text)
+        return html.unescape(cleaned).strip()
+

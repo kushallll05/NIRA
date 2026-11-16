@@ -87,6 +87,12 @@ from memory.store import MemoryStore
 from memory.formation import MemoryFormation
 from guardian.watchdog import NiraGuardian
 from tools.hash_tool import GenerateHashTool
+from learning.web import KnowledgeBase, WebLearner
+from tools.learning import (
+    WebResearchTool,
+    QueryKnowledgeTool,
+    RecheckKnowledgeTool,
+)
 
 from threading import Condition
 class NiraCore:
@@ -282,6 +288,16 @@ class NiraCore:
         self.tool_registry.register(VaultUnlockTool(vault=self.vault))
         self.tool_registry.register(VaultLockTool(vault=self.vault))
         self.tool_registry.register(VaultStatusTool(vault=self.vault))
+
+        # Web Learning & Knowledge Base
+        self.knowledge_base = KnowledgeBase()
+        self.web_learner = WebLearner(
+            knowledge_base=self.knowledge_base,
+            events=self.events,
+        )
+        self.tool_registry.register(WebResearchTool(learner=self.web_learner))
+        self.tool_registry.register(QueryKnowledgeTool(knowledge_base=self.knowledge_base))
+        self.tool_registry.register(RecheckKnowledgeTool(learner=self.web_learner))
 
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
@@ -520,7 +536,19 @@ class NiraCore:
             )
 
         elif result.get("success"):
-            response = f"Done. '{goal.title}' completed successfully."
+            result_data = result.get("result_data")
+            if isinstance(result_data, dict) and "summary" in result_data:
+                summary = result_data.get("summary", "")
+                sources = result_data.get("sources", [])
+                response = f"{summary}"
+                if sources:
+                    response += "\n\nSources:\n" + "\n".join(f"- {s}" for s in sources[:5])
+            elif isinstance(result_data, dict) and "result" in result_data and isinstance(result_data["result"], str):
+                response = result_data["result"]
+            elif result.get("result_message"):
+                response = result.get("result_message")
+            else:
+                response = f"Done. '{goal.title}' completed successfully."
 
         else:
             response = f"I couldn't complete '{goal.title}'."

@@ -2,6 +2,7 @@
 import math
 import re
 from collections import Counter
+from typing import Any
 
 from memory.models import Memory
 from memory.store import MemoryStore
@@ -22,8 +23,13 @@ class MemoryRetriever:
         "what", "when", "where", "who", "why", "how",
     }
 
-    def __init__(self, store: MemoryStore) -> None:
+    def __init__(
+        self,
+        store: MemoryStore,
+        semantic_store: Any | None = None,
+    ) -> None:
         self.store = store
+        self.semantic_store = semantic_store
 
     def search(self, query: str, limit: int = 5) -> list[Memory]:
         """Return relevant memories and record successful retrievals."""
@@ -31,13 +37,24 @@ class MemoryRetriever:
         if limit <= 0 or not query or not query.strip():
             return []
 
-        query_terms = self._tokenize(query)
-        if not query_terms:
-            return []
-
         candidates = self.store.list_memories()
         if not candidates:
             return []
+
+        # Query semantic vector similarities if semantic store is attached
+        semantic_scores: dict[str, float] = {}
+        if self.semantic_store is not None:
+            try:
+                hits = self.semantic_store.search(
+                    query=query,
+                    limit=max(limit * 3, 15),
+                    min_score=0.15,
+                )
+                semantic_scores = dict(hits)
+            except Exception:
+                pass
+
+        query_terms = self._tokenize(query)
 
         document_frequency: Counter[str] = Counter()
         tokenized_memories: list[tuple[Memory, set[str]]] = []
@@ -54,23 +71,29 @@ class MemoryRetriever:
             tokenized_memories
         ):
             matching_terms = query_terms & memory_terms
-            if not matching_terms:
+            sem_score = semantic_scores.get(memory.memory_id, 0.0)
+
+            if not matching_terms and sem_score < 0.20:
                 continue
 
-            relevance = sum(
-                math.log(
-                    1 + total_documents / document_frequency[term]
+            lexical_relevance = 0.0
+            if matching_terms:
+                relevance = sum(
+                    math.log(
+                        1 + total_documents / document_frequency[term]
+                    )
+                    for term in matching_terms
                 )
-                for term in matching_terms
-            )
+                coverage = len(matching_terms) / len(query_terms) if query_terms else 0.0
+                lexical_relevance = relevance * (0.5 + coverage)
 
-            coverage = len(matching_terms) / len(query_terms)
-            relevance *= 0.5 + coverage
+            # Hybrid score fusing lexical and dense semantic embeddings
+            combined_relevance = (0.6 * lexical_relevance) + (0.4 * sem_score * 3.0)
 
             importance = max(
                 0.0, min(1.0, float(memory.importance))
             )
-            score = relevance * (0.9 + 0.1 * importance)
+            score = combined_relevance * (0.9 + 0.1 * importance)
 
             scored_memories.append((score, index, memory))
 

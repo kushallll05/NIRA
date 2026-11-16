@@ -1,0 +1,102 @@
+"""Web Learner coordinator for NIRA.
+
+Coordinates web searching, content extraction, TrustBoundary injection defense,
+multi-source fact verification, and knowledge base storage.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from learning.web.extractor import WebExtractor
+from learning.web.knowledge_base import KnowledgeBase
+from learning.web.searcher import WebSearcher
+from learning.web.verifier import FactVerifier, VerifiedFact
+
+
+class WebLearner:
+    """Coordinates autonomous web learning and knowledge synthesis."""
+
+    def __init__(
+        self,
+        searcher: WebSearcher | None = None,
+        extractor: WebExtractor | None = None,
+        verifier: FactVerifier | None = None,
+        knowledge_base: KnowledgeBase | None = None,
+        events: Any | None = None,
+    ) -> None:
+        self.searcher = searcher or WebSearcher()
+        self.extractor = extractor or WebExtractor()
+        self.verifier = verifier or FactVerifier()
+        self.knowledge_base = knowledge_base or KnowledgeBase()
+        self.events = events
+
+    def learn(
+        self,
+        topic: str,
+        query: str | None = None,
+        force_refresh: bool = False,
+        max_sources: int = 4,
+    ) -> VerifiedFact:
+        """Learn or recheck knowledge on a topic from the web."""
+        clean_topic = topic.strip()
+        search_query = (query or clean_topic).strip()
+
+        # 1. Check existing verified knowledge unless forced refresh
+        if not force_refresh and not self.knowledge_base.needs_recheck(clean_topic):
+            cached = self.knowledge_base.query(clean_topic)
+            if cached:
+                return cached[0]
+
+        # 2. Perform web search
+        results = self.searcher.search(search_query, max_results=max_sources)
+        evidence_items: list[dict[str, str]] = []
+
+        for res in results:
+            evidence_items.append({
+                "title": res.title,
+                "url": res.url,
+                "snippet": res.snippet,
+                "text": res.snippet,
+            })
+
+        # 3. Verify evidence and synthesize facts
+        fact = self.verifier.verify_and_synthesize(
+            topic=clean_topic,
+            evidence_items=evidence_items,
+        )
+
+        # 4. Store in knowledge base if confidence >= 0.5
+        if fact.confidence >= 0.5:
+            self.knowledge_base.store_fact(fact)
+            self._emit("learning.fact_learned", {
+                "topic": fact.topic,
+                "confidence": fact.confidence,
+                "sources_count": len(fact.sources),
+                "is_time_sensitive": fact.is_time_sensitive,
+            })
+
+        return fact
+
+    def research(self, topic: str, query: str | None = None) -> dict[str, Any]:
+        """Perform research and return an API/tool-friendly summary dict."""
+        fact = self.learn(topic=topic, query=query)
+        return {
+            "topic": fact.topic,
+            "summary": fact.summary,
+            "confidence": round(fact.confidence, 2),
+            "sources": fact.sources,
+            "is_time_sensitive": fact.is_time_sensitive,
+            "consensus": fact.consensus,
+            "uncertainty_notes": fact.uncertainty_notes,
+        }
+
+    def _emit(self, event_name: str, data: dict[str, Any]) -> None:
+        """Publish an event to EventBus if present."""
+        if self.events is not None:
+            try:
+                from core.events.event import NiraEvent
+                self.events.publish(NiraEvent(name=event_name, data=data))
+            except Exception:
+                pass
+

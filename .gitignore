@@ -45,3 +45,5 @@ data/cache/
 data/secure/
 # Nira runtime data
 data/*.db
+data/**/*.db
+data/knowledge/

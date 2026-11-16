@@ -192,6 +192,20 @@ class TestIntentClassification:
             assert not intent.requires_action, f"Failed for {cmd}"
             assert intent.action_type == "chat", f"Failed for {cmd}"
 
+    def test_latest_developments_and_sources_trigger_action(self, tmp_path):
+        engine = make_engine(tmp_path)
+        for cmd in [
+            "What are the latest AI developments from the past 14 days?",
+            "what are the latest developments in quantum computing",
+            "tell me about the latest AI news",
+            "Find three reliable sources explaining how quantum computers work.",
+        ]:
+            intent = engine.understand_intent(cmd)
+            assert intent.requires_action, f"Failed for {cmd}"
+            assert intent.name == "action_request", f"Failed for {cmd}"
+            assert intent.action_type == "search", f"Failed for {cmd}"
+
+
 
 # ---------------------------------------------------------------------------
 # Part 2: NiraCore.chat → Goal bridge integration tests

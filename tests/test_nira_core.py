@@ -137,4 +137,55 @@ def test_nira_core_chat_stream_execution_aware(tmp_path) -> None:
         assert "completed successfully" in response
         assert len(tokens) > 0
     finally:
-        timer.cancel()
+        timer.cancel()
+
+
+def test_nira_core_chat_stream_research_result(tmp_path) -> None:
+    import threading
+    from memory.store import MemoryStore
+    from core.events.event import NiraEvent
+
+    class ChatModel(LanguageModel):
+        def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+            return "Searching the web for you."
+
+    store = MemoryStore(database_path=str(tmp_path / "test_chat_research.db"))
+    nira = NiraCore(model=ChatModel(), memory_store=store)
+
+    tokens = []
+
+    def publish_research_done():
+        goals = nira.runtime.goals.list_goals()
+        if goals:
+            nira.events.publish(
+                NiraEvent(
+                    name="autonomy.execution_completed",
+                    data={
+                        "goal_id": goals[0].goal_id,
+                        "success": True,
+                        "result_data": {
+                            "summary": "Quantum computing uses superposition and entanglement.",
+                            "sources": [
+                                "https://ibm.com/quantum",
+                                "https://nature.com/quantum",
+                            ],
+                        },
+                    },
+                )
+            )
+
+    timer = threading.Timer(0.05, publish_research_done)
+    timer.start()
+
+    try:
+        response = nira.chat_stream(
+            "Find three reliable sources explaining how quantum computers work.",
+            on_token=tokens.append,
+        )
+        assert "Quantum computing uses superposition" in response
+        assert "https://ibm.com/quantum" in response
+        assert "https://nature.com/quantum" in response
+        assert len(tokens) > 0
+    finally:
+        timer.cancel()
+
