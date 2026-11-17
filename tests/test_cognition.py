@@ -163,3 +163,64 @@ def test_cognitive_engine_reactive_fallback_on_cutoff_response(tmp_path) -> None
     response = engine.respond("what is the case happening of the nvidia guy")
     assert "DOJ antitrust probe escalates" in response
     assert "https://bloomberg.com/nvidia" in response
+
+
+def test_scrape_online_intent_and_contextual_resolution(tmp_path) -> None:
+    from learning.web.learner import WebLearner
+    from learning.web.verifier import VerifiedFact
+    from unittest.mock import MagicMock
+
+    engine = create_engine(tmp_path)
+
+    # Prepopulate conversation history
+    engine.conversation.add_user_message("what is the case happening of the nvidia guy")
+    engine.conversation.add_assistant_message(
+        "I found some information about the NVIDIA guy Ka case. It seems to be a criminal case involving the theft of intellectual property. The defendant is alleged to have stolen confidential information from NVIDIA."
+    )
+    engine.conversation.add_user_message("wow how did she steal?")
+    engine.conversation.add_assistant_message(
+        "The details of how confidential information was stolen from NVIDIA are under investigation."
+    )
+
+    # 1. Informational query detection for scraping / checking online
+    assert engine._is_informational_query("can uh chcek online and scrape more information about it") is True
+    assert engine._is_informational_query("can you check online for more info") is True
+
+    # 2. Contextual topic resolution resolves "it" to NVIDIA case
+    resolved_topic = engine._resolve_contextual_topic("can uh chcek online and scrape more information about it")
+    assert "NVIDIA" in resolved_topic
+    assert any(k in resolved_topic.lower() for k in ("theft", "case", "stolen"))
+
+    # 3. Intent classification recognizes action request
+    intent = engine.understand_intent("can uh chcek online and scrape more information about it")
+    assert intent.requires_action is True
+    assert intent.action_type == "search"
+    assert "NVIDIA" in intent.goal_title
+
+    # 4. Deflection interception: LLM recommending Scrapy / BeautifulSoup is caught by _response_lacks_info
+    deflection = (
+        "I found some online resources and scraping tools related to the NVIDIA case. "
+        "You can try using tools like Scrapy or BeautifulSoup to scrape more information about the case. "
+        "However, please note that scraping websites or services without their explicit permission might be against their terms of service."
+    )
+    assert engine._response_lacks_info(deflection) is True
+
+    # 5. Live web learner replaces deflection with real facts
+    mock_learner = MagicMock(spec=WebLearner)
+    mock_learner.learn.return_value = VerifiedFact(
+        topic="NVIDIA case theft",
+        summary="A former Valeo engineer allegedly downloaded 6GB of code and exposed it on screen share.",
+        confidence=0.95,
+        sources=["https://news.example.com/valeo-nvidia"],
+    )
+    engine.web_learner = mock_learner
+
+    class DeflectingModel:
+        def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+            return deflection
+
+    engine.model = DeflectingModel()
+    response = engine.respond("can uh chcek online and scrape more information about it")
+    assert "former Valeo engineer allegedly downloaded 6GB of code" in response
+    assert "https://news.example.com/valeo-nvidia" in response
+

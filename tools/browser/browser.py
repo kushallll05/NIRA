@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
+import os
+from pathlib import Path
 import re
 import threading
 from typing import Any
@@ -9,6 +11,64 @@ from playwright.sync_api import Browser, Page, Playwright, sync_playwright
 from tools.base import Tool
 from tools.result import ToolResult
 from urllib.parse import quote_plus, urlparse
+
+
+DEFAULT_STEALTH_ARGS = [
+    "--disable-blink-features=AutomationControlled",
+    "--no-sandbox",
+    "--disable-infobars",
+    "--disable-dev-shm-usage",
+    "--disable-browser-side-navigation",
+    "--no-first-run",
+    "--no-default-browser-check",
+]
+
+DEFAULT_IGNORE_DEFAULT_ARGS = [
+    "--enable-automation",
+]
+
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/124.0.0.0 Safari/537.36"
+)
+
+STEALTH_INIT_SCRIPT = """
+(() => {
+    // Hide navigator.webdriver
+    try {
+        Object.defineProperty(navigator, 'webdriver', {
+            get: () => undefined,
+        });
+    } catch (e) {}
+
+    // Mock languages
+    try {
+        Object.defineProperty(navigator, 'languages', {
+            get: () => ['en-US', 'en'],
+        });
+    } catch (e) {}
+
+    // Mock plugins
+    try {
+        Object.defineProperty(navigator, 'plugins', {
+            get: () => [1, 2, 3, 4, 5],
+        });
+    } catch (e) {}
+
+    // Mock window.chrome
+    try {
+        if (!window.chrome) {
+            window.chrome = {
+                runtime: {},
+                loadTimes: function() {},
+                csi: function() {},
+                app: {},
+            };
+        }
+    } catch (e) {}
+})();
+"""
 
 
 def _run_on_browser_thread(func):
@@ -42,7 +102,7 @@ def normalize_url(url: str) -> str:
 
 
 class BrowserController:
-    def __init__(self) -> None:
+    def __init__(self, user_data_dir: str | Path | None = None) -> None:
         self._executor = ThreadPoolExecutor(
             max_workers=1,
             thread_name_prefix="NiraBrowserThread",
@@ -51,8 +111,30 @@ class BrowserController:
         self._browser: Browser | None = None
         self._context = None
         self._page: Page | None = None
+        if user_data_dir is not None:
+            self._storage_state_path = Path(user_data_dir) / "browser_state.json"
+        else:
+            self._storage_state_path = Path("data") / "browser_state.json"
 
     _normalize_url = staticmethod(normalize_url)
+
+    def _apply_stealth(self, context: Any) -> None:
+        if context is None:
+            return
+        if hasattr(context, "add_init_script"):
+            try:
+                context.add_init_script(STEALTH_INIT_SCRIPT)
+            except Exception:
+                pass
+
+    def _save_storage_state(self) -> None:
+        if self._context is not None and hasattr(self._context, "storage_state"):
+            try:
+                p = Path(self._storage_state_path)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                self._context.storage_state(path=str(p))
+            except Exception:
+                pass
 
     @staticmethod
     def _is_same_page_or_site(target_url: str, current_url: str) -> bool:
@@ -143,22 +225,56 @@ class BrowserController:
                     self._browser.close()
             except Exception:
                 pass
-            self._browser = self._playwright.chromium.launch(
-                headless=False
-            )
+            try:
+                self._browser = self._playwright.chromium.launch(
+                    headless=False,
+                    args=DEFAULT_STEALTH_ARGS,
+                    ignore_default_args=DEFAULT_IGNORE_DEFAULT_ARGS,
+                )
+            except TypeError:
+                self._browser = self._playwright.chromium.launch(
+                    headless=False
+                )
             self._context = None
             self._page = None
 
         if not self._is_active_context(self._context):
+            state_file = Path(self._storage_state_path)
+            kwargs: dict[str, Any] = {
+                "user_agent": DEFAULT_USER_AGENT,
+                "viewport": {"width": 1280, "height": 800},
+                "locale": "en-US",
+            }
+            if state_file.exists():
+                kwargs["storage_state"] = str(state_file)
+
             try:
-                self._context = self._browser.new_context()
+                self._context = self._browser.new_context(**kwargs)
+            except TypeError:
+                try:
+                    self._context = self._browser.new_context()
+                except Exception:
+                    try:
+                        self._browser.close()
+                    except Exception:
+                        pass
+                    try:
+                        self._browser = self._playwright.chromium.launch(
+                            headless=False,
+                            args=DEFAULT_STEALTH_ARGS,
+                            ignore_default_args=DEFAULT_IGNORE_DEFAULT_ARGS,
+                        )
+                    except TypeError:
+                        self._browser = self._playwright.chromium.launch(headless=False)
+                    self._context = self._browser.new_context()
             except Exception:
                 try:
-                    self._browser.close()
+                    kwargs.pop("storage_state", None)
+                    self._context = self._browser.new_context(**kwargs)
                 except Exception:
-                    pass
-                self._browser = self._playwright.chromium.launch(headless=False)
-                self._context = self._browser.new_context()
+                    self._context = self._browser.new_context()
+
+            self._apply_stealth(self._context)
             self._page = None
 
         if not self._is_active_page(self._page):
@@ -172,8 +288,12 @@ class BrowserController:
                 try:
                     self._page = self._context.new_page()
                 except Exception:
-                    self._context = self._browser.new_context()
-                    self._page = self._context.new_page()
+                    try:
+                        self._context = self._browser.new_context()
+                        self._apply_stealth(self._context)
+                        self._page = self._context.new_page()
+                    except Exception:
+                        pass
 
         return self._page
 
@@ -195,13 +315,26 @@ class BrowserController:
                     page.bring_to_front()
                 except Exception:
                     pass
+                msg = f"Already on {page.url}"
+                page_url_lower = getattr(page, "url", "").lower()
+                page_title_lower = ""
+                try:
+                    page_title_lower = (page.title() or "").lower()
+                except Exception:
+                    pass
+                if (
+                    "google.com/sorry" in page_url_lower
+                    or "recaptcha" in page_url_lower
+                    or "our systems have detected unusual traffic" in page_title_lower
+                ):
+                    msg += " (Verification required: please complete the 'I'm not a robot' check in the visible browser window once; your session cookies will be saved for future searches.)"
                 return ToolResult(
                     success=True,
                     tool_name="browser.open",
-                    message=f"Already on {page.url}",
+                    message=msg,
                     data={
                         "url": page.url,
-                        "title": page.title(),
+                        "title": page.title() if hasattr(page, "title") else "",
                     },
                     verified=True,
                 )
@@ -230,14 +363,30 @@ class BrowserController:
                 page.bring_to_front()
             except Exception:
                 pass
+            self._save_storage_state()
+
+            msg = f"Opened {url}"
+            page_url_lower = getattr(page, "url", "").lower()
+            page_title_lower = ""
+            try:
+                page_title_lower = (page.title() or "").lower()
+            except Exception:
+                pass
+
+            if (
+                "google.com/sorry" in page_url_lower
+                or "recaptcha" in page_url_lower
+                or "our systems have detected unusual traffic" in page_title_lower
+            ):
+                msg += " (Verification required: please complete the 'I'm not a robot' check in the visible browser window once; your session cookies will be saved for future searches.)"
 
             return ToolResult(
                 success=True,
                 tool_name="browser.open",
-                message=f"Opened {url}",
+                message=msg,
                 data={
                     "url": page.url,
-                    "title": page.title(),
+                    "title": page.title() if hasattr(page, "title") else "",
                 },
                 verified=True,
             )
@@ -267,13 +416,26 @@ class BrowserController:
                     page.bring_to_front()
                 except Exception:
                     pass
+                msg = f"Already on {page.url}"
+                page_url_lower = getattr(page, "url", "").lower()
+                page_title_lower = ""
+                try:
+                    page_title_lower = (page.title() or "").lower()
+                except Exception:
+                    pass
+                if (
+                    "google.com/sorry" in page_url_lower
+                    or "recaptcha" in page_url_lower
+                    or "our systems have detected unusual traffic" in page_title_lower
+                ):
+                    msg += " (Verification required: please complete the 'I'm not a robot' check in the visible browser window once; your session cookies will be saved for future searches.)"
                 return ToolResult(
                     success=True,
                     tool_name="browser.navigate",
-                    message=f"Already on {page.url}",
+                    message=msg,
                     data={
                         "url": page.url,
-                        "title": page.title(),
+                        "title": page.title() if hasattr(page, "title") else "",
                     },
                     verified=True,
                 )
@@ -286,14 +448,30 @@ class BrowserController:
                 page.bring_to_front()
             except Exception:
                 pass
+            self._save_storage_state()
+
+            msg = f"Navigated to {url}"
+            page_url_lower = getattr(page, "url", "").lower()
+            page_title_lower = ""
+            try:
+                page_title_lower = (page.title() or "").lower()
+            except Exception:
+                pass
+
+            if (
+                "google.com/sorry" in page_url_lower
+                or "recaptcha" in page_url_lower
+                or "our systems have detected unusual traffic" in page_title_lower
+            ):
+                msg += " (Verification required: please complete the 'I'm not a robot' check in the visible browser window once; your session cookies will be saved for future searches.)"
 
             return ToolResult(
                 success=True,
                 tool_name="browser.navigate",
-                message=f"Navigated to {url}",
+                message=msg,
                 data={
                     "url": page.url,
-                    "title": page.title(),
+                    "title": page.title() if hasattr(page, "title") else "",
                 },
                 verified=True,
             )
@@ -542,6 +720,7 @@ class BrowserController:
 
     @_run_on_browser_thread
     def close(self) -> None:
+        self._save_storage_state()
         if self._browser is not None:
             try:
                 self._browser.close()
@@ -940,7 +1119,13 @@ def clean_search_query(query: str) -> str:
     """Strip extraneous command prefixes and site suffixes from search queries."""
     cleaned = query.strip().strip("'\"")
     cleaned = re.sub(
-        r"^(?:please\s+)?(?:in|on|at|from)\s+(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google)\s+(?:search(?:\s+for)?|find|play|watch|look\s+up)\s+",
+        r"^(?:(?:please|now|just|hey\s+nira|can\s+you|could\s+you)\s+)*(?:find|search\s+for|search|look\s+up|look\s+for|play|show|watch|open)\s+(?:(?:on|in|with|at|from)\s+)?(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google|duckduckgo|duck\s+duck\s+go|ddg|bing|brave|yahoo)\s+(?:for\s+)?",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+    cleaned = re.sub(
+        r"^(?:please\s+)?(?:in|on|at|from|with)\s+(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google|duckduckgo|duck\s+duck\s+go|ddg|bing|brave|yahoo)\s+(?:search(?:\s+for)?|find|play|watch|look\s+up|for)\s+",
         "",
         cleaned,
         flags=re.IGNORECASE,
@@ -952,7 +1137,7 @@ def clean_search_query(query: str) -> str:
         flags=re.IGNORECASE,
     ).strip()
     cleaned = re.sub(
-        r"\s+(?:in|on|at|from)\s+(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google)\b.*$",
+        r"\s+(?:in|on|at|from|with)\s+(?:the\s+)?(?:youtube|yotube|youtub|yt|you\s+tube|google|duckduckgo|duck\s+duck\s+go|ddg|bing|brave|yahoo)\b.*$",
         "",
         cleaned,
         flags=re.IGNORECASE,
@@ -992,7 +1177,10 @@ class BrowserSearchTool(Tool):
         query = clean_search_query(raw_query) or raw_query
 
         engine = str(arguments.get("engine", arguments.get("site", ""))).lower().strip()
-        if not engine and any(y in raw_query.lower() for y in ("youtube", "yotube", "youtub", "yt", "you tube")):
+        if not engine and any(
+            re.search(rf"\b{re.escape(y)}\b", raw_query, re.IGNORECASE)
+            for y in ("youtube", "yotube", "youtub", "yt", "you tube")
+        ):
             engine = "youtube"
 
         if not engine and self.controller is not None and hasattr(self.controller, "_ensure_active_page"):
@@ -1003,9 +1191,42 @@ class BrowserSearchTool(Tool):
             except Exception:
                 pass
 
+        if not engine:
+            lowered = raw_query.lower()
+            if any(k in lowered for k in ("duckduckgo", "duck duck go", "ddg")):
+                engine = "duckduckgo"
+            elif "bing" in lowered:
+                engine = "bing"
+            elif "brave" in lowered:
+                engine = "brave"
+            elif "yahoo" in lowered:
+                engine = "yahoo"
+            else:
+                engine = os.environ.get("NIRA_DEFAULT_SEARCH_ENGINE", "google").lower().strip()
+
         if engine in ("youtube", "yt"):
             url = (
                 "https://www.youtube.com/results?search_query="
+                + quote_plus(query)
+            )
+        elif engine in ("duckduckgo", "duck_duck_go", "duck duck go", "ddg"):
+            url = (
+                "https://duckduckgo.com/?q="
+                + quote_plus(query)
+            )
+        elif engine in ("bing",):
+            url = (
+                "https://www.bing.com/search?q="
+                + quote_plus(query)
+            )
+        elif engine in ("brave",):
+            url = (
+                "https://search.brave.com/search?q="
+                + quote_plus(query)
+            )
+        elif engine in ("yahoo",):
+            url = (
+                "https://search.yahoo.com/search?p="
                 + quote_plus(query)
             )
         else:

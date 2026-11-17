@@ -249,7 +249,7 @@ class ActionResolver:
 
         # Learning: Web Research
         research_match = re.match(
-            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:research|web\s+research|learn\s+about|do\s+research\s+on|gather\s+info(?:rmation)?\s+(?:on|about)|find\s+info(?:rmation)?\s+(?:on|about)|look\s+up\s+info(?:rmation)?\s+(?:on|about)|find\s+sources\s+(?:on|about|for|explaining)|find\s+(?:\w+\s+)?(?:reliable\s+)?sources\s+(?:on|about|for|explaining))\s+(.+)$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:research|web\s+research|learn\s+about|do\s+research\s+on|gather\s+info(?:rmation)?\s+(?:on|about)?|find\s+info(?:rmation)?\s+(?:on|about)?|look\s+up\s+info(?:rmation)?\s+(?:on|about)?|find\s+sources\s+(?:on|about|for|explaining)|find\s+(?:\w+\s+)?(?:reliable\s+)?sources\s+(?:on|about|for|explaining)|ch?eck\s+online(?:\s+(?:and|to)\s+(?:scrape|find|gather|get))?(?:\s+(?:more\s+)?(?:info|information))?(?:\s+for|\s+about|\s+on)?|scrape(?:\s+more)?\s+info(?:rmation)?\s+(?:on|about|for)|scrape(?:\s+the)?\s+web\s+(?:for|about|on)|scrape\s+online(?:\s+for|\s+about)?)\s+(.+)$",
             lowered,
         )
         if research_match:
@@ -440,6 +440,70 @@ class ActionResolver:
                     return Action(
                         tool_name=tool_name,
                         arguments={"url": f"https://www.google.com/search?q={quote_plus(query)}"},
+                        description=description,
+                    )
+
+        # DuckDuckGo Search
+        ddg_synonyms = r"(?:duckduckgo|duck\s+duck\s+go|ddg)"
+        ddg_search_patterns = (
+            rf"^(?:please\s+)?(?:search|find|look\s+up)\s+(?:on\s+|in\s+|with\s+)?{ddg_synonyms}(?:\s+for)?\s+(.+)$",
+            rf"^(?:please\s+)?{ddg_synonyms}\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for)\s+(.+?)\s+(?:in|on|at|from|with)\s+{ddg_synonyms}$",
+            rf"^(?:please\s+)?(?:in|on|at|from|with)\s+{ddg_synonyms}\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{ddg_synonyms}\s+(?:and|then|to)\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+        )
+        for pattern in ddg_search_patterns:
+            match = re.match(pattern, text, flags=re.IGNORECASE)
+            if match:
+                raw_query = match.group(1).strip().strip("'\"")
+                query = clean_search_query(raw_query) or raw_query
+                if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
+                    if self.registry.has("browser.search"):
+                        return Action(
+                            tool_name="browser.search",
+                            arguments={"query": query, "engine": "duckduckgo"},
+                            description=description,
+                        )
+                    tool_name = (
+                        "browser.open"
+                        if self.registry.has("browser.open")
+                        else "browser.navigate"
+                    )
+                    return Action(
+                        tool_name=tool_name,
+                        arguments={"url": f"https://duckduckgo.com/?q={quote_plus(query)}"},
+                        description=description,
+                    )
+
+        # Bing Search
+        bing_synonyms = r"(?:bing)"
+        bing_search_patterns = (
+            rf"^(?:please\s+)?(?:search|find|look\s+up)\s+(?:on\s+|in\s+|with\s+)?{bing_synonyms}(?:\s+for)?\s+(.+)$",
+            rf"^(?:please\s+)?{bing_synonyms}\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:search\s+for|search|find|look\s+up|look\s+for)\s+(.+?)\s+(?:in|on|at|from|with)\s+{bing_synonyms}$",
+            rf"^(?:please\s+)?(?:in|on|at|from|with)\s+{bing_synonyms}\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+            rf"^(?:please\s+)?(?:open|launch)\s+{bing_synonyms}\s+(?:and|then|to)\s+(?:search(?:\s+for)?|find|look\s+up)\s+(.+)$",
+        )
+        for pattern in bing_search_patterns:
+            match = re.match(pattern, text, flags=re.IGNORECASE)
+            if match:
+                raw_query = match.group(1).strip().strip("'\"")
+                query = clean_search_query(raw_query) or raw_query
+                if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
+                    if self.registry.has("browser.search"):
+                        return Action(
+                            tool_name="browser.search",
+                            arguments={"query": query, "engine": "bing"},
+                            description=description,
+                        )
+                    tool_name = (
+                        "browser.open"
+                        if self.registry.has("browser.open")
+                        else "browser.navigate"
+                    )
+                    return Action(
+                        tool_name=tool_name,
+                        arguments={"url": f"https://www.bing.com/search?q={quote_plus(query)}"},
                         description=description,
                     )
 

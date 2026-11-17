@@ -480,5 +480,53 @@ def test_action_resolver_resolves_web_research_and_flexible_web_steps() -> None:
     assert res5.action.tool_name in ("learning.web_research", "browser.search")
 
 
+def test_action_resolver_resolves_duckduckgo_and_bing() -> None:
+    registry = create_registry()
+    resolver = ActionResolver(registry)
+
+    # DuckDuckGo
+    res_ddg = resolver.resolve(PlanStep(description="search duckduckgo for quantum computing"))
+    assert res_ddg.success is True
+    assert res_ddg.action.tool_name == "browser.search"
+    assert res_ddg.action.arguments["engine"] == "duckduckgo"
+    assert "quantum computing" in res_ddg.action.arguments["query"]
+
+    # Bing
+    res_bing = resolver.resolve(PlanStep(description="search bing for nvidia rtx 5090"))
+    assert res_bing.success is True
+    assert res_bing.action.tool_name == "browser.search"
+    assert res_bing.action.arguments["engine"] == "bing"
+    assert "nvidia rtx 5090" in res_bing.action.arguments["query"]
+
+
+def test_action_resolver_resolves_scrape_and_check_online() -> None:
+    registry = create_registry()
+
+    class FakeWebResearchTool(Tool):
+        name = "learning.web_research"
+        description = "Research a topic on the web."
+        risk_level = "safe"
+        argument_schema = {"topic": "string"}
+        def execute(self, arguments):
+            pass
+
+    registry.register(FakeWebResearchTool())
+    resolver = ActionResolver(registry)
+
+    # 1. Check online and scrape
+    res1 = resolver.resolve(PlanStep(description="Check online and scrape more information about NVIDIA case"))
+    assert res1.success is True
+    assert res1.action.tool_name == "learning.web_research"
+    assert "nvidia case" in res1.action.arguments["topic"].lower()
+
+    # 2. Scrape more information
+    res2 = resolver.resolve(PlanStep(description="Scrape more information about the defendant"))
+    assert res2.success is True
+    assert res2.action.tool_name == "learning.web_research"
+    assert "defendant" in res2.action.arguments["topic"].lower()
+
+
+
+
 
 

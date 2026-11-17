@@ -335,3 +335,68 @@ def test_tool_selector_resolves_open_and_search_and_search_bar() -> None:
     assert res3.success is True
     assert res3.action.tool_name == "browser.search"
     assert res3.action.arguments["query"] == "python"
+
+
+def test_tool_selector_resolves_duckduckgo_and_bing_search() -> None:
+    class FakeOpenTool(Tool):
+        name = "browser.open"
+        description = "Open a webpage."
+        risk_level = "controlled"
+        argument_schema = {"url": "string"}
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    class FakeSearchTool(Tool):
+        name = "browser.search"
+        description = "Search."
+        risk_level = "controlled"
+        argument_schema = {"query": "string", "engine": "string"}
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    registry = ToolRegistry()
+    registry.register(FakeOpenTool())
+    registry.register(FakeSearchTool())
+    selector = ToolSelector(FakeModel(""), registry)
+
+    # DuckDuckGo
+    res_ddg = selector.select("search duckduckgo for quantum computing")
+    assert res_ddg.success is True
+    assert res_ddg.action.tool_name == "browser.search"
+    assert res_ddg.action.arguments["engine"] == "duckduckgo"
+    assert "quantum computing" in res_ddg.action.arguments["query"]
+
+    # Bing
+    res_bing = selector.select("search bing for nvidia rtx 5090")
+    assert res_bing.success is True
+    assert res_bing.action.tool_name == "browser.search"
+    assert res_bing.action.arguments["engine"] == "bing"
+    assert "nvidia rtx 5090" in res_bing.action.arguments["query"]
+
+
+def test_tool_selector_resolves_scrape_and_check_online() -> None:
+    class FakeWebResearchTool(Tool):
+        name = "learning.web_research"
+        description = "Research a topic on the web."
+        risk_level = "safe"
+        argument_schema = {"topic": "string"}
+        def execute(self, arguments: dict) -> ToolResult:
+            raise NotImplementedError
+
+    registry = ToolRegistry()
+    registry.register(FakeWebResearchTool())
+    selector = ToolSelector(FakeModel(""), registry)
+
+    # 1. Check online and scrape
+    res1 = selector.select("Check online and scrape more information about NVIDIA case")
+    assert res1.success is True
+    assert res1.action.tool_name == "learning.web_research"
+    assert "nvidia case" in res1.action.arguments["topic"].lower()
+
+    # 2. Scrape more information
+    res2 = selector.select("Scrape more information about the defendant")
+    assert res2.success is True
+    assert res2.action.tool_name == "learning.web_research"
+    assert "defendant" in res2.action.arguments["topic"].lower()
+
+

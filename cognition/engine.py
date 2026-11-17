@@ -59,6 +59,26 @@ _ACTION_VERBS = (
     "switch back",
     "switch tab",
     "switch",
+    "check online and scrape",
+    "check online",
+    "check the web",
+    "check web",
+    "check internet",
+    "check",
+    "scrape more information",
+    "scrape information",
+    "scrape more info",
+    "scrape info",
+    "scrape online",
+    "scrape the web",
+    "scrape web",
+    "scrape",
+    "research",
+    "web research",
+    "do research on",
+    "investigate",
+    "gather information",
+    "gather info",
 )
 
 _BROWSE_KEYWORDS = (
@@ -199,7 +219,7 @@ class CognitiveEngine:
             response = self._clean_runaway_output(response)
 
             if self._response_lacks_info(response) and self.web_learner is not None:
-                clean_topic = self._extract_clean_search_topic(user_input)
+                clean_topic = self._resolve_contextual_topic(user_input)
                 try:
                     fact = self.web_learner.learn(topic=clean_topic, query=user_input)
                     if fact and fact.summary:
@@ -664,11 +684,17 @@ class CognitiveEngine:
             "saerch": "search",
             "seach": "search",
             "searc": "search",
+            "secrh": "search",
             "fnd": "find",
             "ply": "play",
             "paly": "play",
             "launh": "launch",
             "luanch": "launch",
+            "chcek": "check",
+            "chekc": "check",
+            "chek": "check",
+            "cheak": "check",
+            "scrapp": "scrape",
         }
         words = lowered.split(maxsplit=1)
         if words and words[0] in verb_typos:
@@ -818,10 +844,26 @@ class CognitiveEngine:
                     brand_display = {"youtube": "YouTube", "whatsapp": "WhatsApp"}.get(canonical, canonical)
                     remainder_for_title = brand_display
 
-        search_verbs = ("search", "find", "look up", "look for")
+        search_verbs = (
+            "search", "find", "look up", "look for",
+            "check online and scrape", "check online", "check the web", "check web",
+            "check internet", "check", "scrape more information", "scrape information",
+            "scrape more info", "scrape info", "scrape online", "scrape the web",
+            "scrape web", "scrape", "research", "web research", "do research on",
+            "investigate", "gather information", "gather info",
+        )
 
         if matched_verb in search_verbs:
             action_type = "search"
+            if remainder_for_title.lower() in (
+                "it", "this", "that", "them", "him", "her", "the case",
+                "about it", "about this", "about that", "about the case",
+                "more info", "more information", "more details",
+                "how did she steal", "how did he steal", "how did they steal",
+            ) or any(remainder_for_title.lower().endswith(" " + p) for p in ("it", "this", "that", "the case")):
+                resolved = self._resolve_contextual_topic(user_input)
+                if resolved and resolved != user_input:
+                    remainder_for_title = resolved
             if any(keyword in lowered for keyword in _SYSTEM_KEYWORDS):
                 action_type = "system"
         elif any(keyword in lowered for keyword in _BROWSE_KEYWORDS):
@@ -861,6 +903,13 @@ class CognitiveEngine:
         r"i'm unable to browse the internet",
         r"not aware of any recent",
         r"not aware of recent",
+        r"tools like scrapy",
+        r"scrapy or beautifulsoup",
+        r"like scrapy or beautifulsoup",
+        r"try using tools like",
+        r"beautifulsoup",
+        r"against their terms of service",
+        r"scraping websites or services without",
     )
 
     def _response_lacks_info(self, response_text: str) -> bool:
@@ -878,10 +927,72 @@ class CognitiveEngine:
             r"^(?:(?:what\s+is\s+the\s+latest\s+on|what\s+are\s+the\s+latest\s+developments\s+in|what\s+are\s+the\s+latest\s+developments\s+on|what\s+are\s+the\s+latest))\s+",
             r"^(?:(?:tell\s+me\s+about\s+the\s+case\s+of|tell\s+me\s+about\s+the\s+case\s+happening\s+of|tell\s+me\s+about|tell\s+me))\s+",
             r"^(?:(?:what\s+is\s+the|what\s+are\s+the|who\s+is\s+the|who\s+was\s+the|who\s+is|who\s+are|what\s+is|what\s+are|where\s+is|when\s+is|how\s+is))\s+",
+            r"^(?:(?:can|could|would|will)\s+(?:you|u|uh)\s+(?:please\s+)?)",
+            r"^(?:(?:please|pls|just|now)\s+)?(?:ch?eck|chekc|search|look(?:\s+it)?\s+up|find|scrape|gather|get)\s+(?:the\s+)?(?:web|online|internet)?(?:\s+(?:and|to)\s+(?:scrape|search|find|gather|get|ch?eck))?\s*",
+            r"^(?:(?:more\s+)?info(?:rmation)?|more\s+details|details)?\s*(?:about|on|regarding|for|of)\s+",
         )
         for pattern in patterns:
             cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$", "", cleaned, flags=re.IGNORECASE).strip()
         return cleaned or text.strip()
+
+    def _resolve_contextual_topic(self, user_input: str) -> str:
+        """Resolve pronouns and context references against recent conversation history."""
+        cleaned = self._extract_clean_search_topic(user_input)
+
+        pronoun_phrases = (
+            "it", "this", "that", "them", "him", "her", "the case",
+            "about it", "about this", "about that", "about the case",
+            "more info", "more information", "more details",
+            "how did she steal", "how did he steal", "how did they steal", "how was it stolen",
+        )
+        is_pronoun_ref = (
+            not cleaned
+            or cleaned.lower() in pronoun_phrases
+            or any(cleaned.lower().endswith(" " + p) for p in ("it", "this", "that", "the case"))
+        )
+
+        if not is_pronoun_ref:
+            return cleaned
+
+        # Scan recent conversation messages in reverse to find previous entities
+        messages = self.conversation.get_messages()
+        prior_context: list[str] = []
+        for msg in reversed(messages):
+            content = getattr(msg, "content", "") if not isinstance(msg, dict) else msg.get("content", "")
+            if not content:
+                continue
+
+            sub_matches = re.findall(
+                r"\b(?:[A-Z][a-zA-Z0-9_.-]+(?:\s+[A-Z][a-zA-Z0-9_.-]+)*|nvidia|intel|amd|apple|google|microsoft|valeo)\b",
+                content,
+                re.IGNORECASE,
+            )
+            case_matches = re.findall(
+                r"\b(?:[a-zA-Z0-9_.-]+\s+case|[a-zA-Z0-9_.-]+\s+lawsuit|theft\s+of\s+[a-zA-Z0-9_.-]+|stolen\s+[a-zA-Z0-9_.-]+)\b",
+                content,
+                re.IGNORECASE,
+            )
+            for m in sub_matches + case_matches:
+                m_clean = m.strip()
+                if (
+                    m_clean.lower() not in ("i", "you", "nira", "the", "it", "this", "that", "assistant", "user")
+                    and m_clean.lower() not in [p.lower() for p in prior_context]
+                ):
+                    prior_context.append(m_clean)
+            if prior_context:
+                break
+
+        if prior_context:
+            context_subject = " ".join(prior_context[:4])
+            if cleaned and cleaned.lower() not in pronoun_phrases:
+                return f"{context_subject} {cleaned}".strip()
+            lowered_input = user_input.lower()
+            if any(w in lowered_input for w in ("steal", "stole", "theft", "take", "took")):
+                return f"{context_subject} theft how stolen".strip()
+            return f"{context_subject} case details".strip()
+
+        return cleaned or user_input
 
     def _is_informational_query(self, text: str) -> bool:
         """Check if user query is asking for external/real-world facts or news."""
@@ -903,6 +1014,19 @@ class CognitiveEngine:
         # Inquiries about user's own data/memory (handled by local memory / vault)
         if any(p in lowered for p in ("my password", "my name", "my email", "my phone", "remember that", "save my")):
             return False
+
+        # Research, web-search, or scraping triggers
+        research_markers = (
+            r"\b(?:ch?eck(?:\s+the)?\s+(?:web|online|internet))\b",
+            r"\b(?:scrape(?:\s+the)?\s+(?:web|online|info|more|information))\b",
+            r"\b(?:search(?:\s+the)?\s+(?:web|online|internet))\b",
+            r"\b(?:look(?:\s+it)?\s+up\s+online)\b",
+            r"\b(?:find\s+(?:more\s+)?info(?:rmation)?|gather\s+info(?:rmation)?)\b",
+            r"\b(?:how\s+did\s+(?:he|she|they|it)\s+steal|how\s+(?:did\s+)?it\s+happen)\b",
+        )
+        for pattern in research_markers:
+            if re.search(pattern, lowered):
+                return True
 
         # Factual, entity, news, current events, or real-world inquiries:
         info_markers = (
@@ -953,7 +1077,7 @@ class CognitiveEngine:
 
         # 2. If no local knowledge exists and query is asking for external/web facts, search the web!
         if not has_knowledge and self.web_learner is not None and self._is_informational_query(user_input):
-            clean_topic = self._extract_clean_search_topic(user_input)
+            clean_topic = self._resolve_contextual_topic(user_input)
             try:
                 fact = self.web_learner.learn(topic=clean_topic, query=user_input)
                 if fact and fact.summary:
@@ -993,7 +1117,7 @@ class CognitiveEngine:
                     system_prompt=system_prompt,
                 )
                 if self._response_lacks_info(response) and self.web_learner is not None:
-                    clean_topic = self._extract_clean_search_topic(user_input)
+                    clean_topic = self._resolve_contextual_topic(user_input)
                     try:
                         fact = self.web_learner.learn(topic=clean_topic, query=user_input)
                         if fact and fact.summary:
@@ -1038,7 +1162,7 @@ class CognitiveEngine:
                 response = "".join(response_parts).strip()
 
                 if self._response_lacks_info(response) and self.web_learner is not None:
-                    clean_topic = self._extract_clean_search_topic(user_input)
+                    clean_topic = self._resolve_contextual_topic(user_input)
                     try:
                         fact = self.web_learner.learn(topic=clean_topic, query=user_input)
                         if fact and fact.summary:
@@ -1093,6 +1217,8 @@ class CognitiveEngine:
             "- When Verified Real-Time Web Knowledge is present in context, treat it as current ground truth. "
             "Incorporate those verified facts directly and cite sources when helpful.\n"
             "- Never say 'as of my last update' or 'details haven't been widely publicized' when web knowledge is available.\n"
+            "- When the user asks you to 'scrape', 'check online', 'search web', or 'find info' about a topic, THEY ARE ASKING YOU (NIRA) TO RETRIEVE AND PRESENT THE REAL FACTS TO THEM.\n"
+            "- NEVER suggest third-party Python scraping libraries like Scrapy, BeautifulSoup, Selenium, or tell the user to write scripts or warn about scraping terms of service. You possess built-in web search and learning capabilities; provide the researched facts directly.\n"
             "- Do not claim human experiences or feelings as literal facts.\n"
             "- Be honest when uncertain and never invent information.\n"
             "- Use relevant memories when helpful, but never treat memories "

@@ -395,4 +395,75 @@ def test_browser_search_auto_detects_youtube_when_active_page_is_youtube() -> No
     assert res.success is True
     assert res.verified is True
     assert "youtube.com/results?search_query=spiderman+trailer" in page.url
+
+
+def test_browser_search_supports_duckduckgo_and_bing() -> None:
+    controller, page = _create_mock_controller()
+    tool = BrowserSearchTool(controller)
+
+    # DuckDuckGo
+    res_ddg = tool.execute({"query": "quantum computing", "engine": "duckduckgo"})
+    assert res_ddg.success is True
+    assert "duckduckgo.com/?q=quantum+computing" in page.url
+
+    # Bing
+    res_bing = tool.execute({"query": "quantum computing", "engine": "bing"})
+    assert res_bing.success is True
+    assert "bing.com/search?q=quantum+computing" in page.url
+
+
+def test_browser_search_auto_detects_engine_from_query() -> None:
+    controller, page = _create_mock_controller()
+    tool = BrowserSearchTool(controller)
+
+    res_ddg = tool.execute({"query": "search on duckduckgo for latest gpu news"})
+    assert res_ddg.success is True
+    assert "duckduckgo.com/?q=latest+gpu+news" in page.url
+
+    res_bing = tool.execute({"query": "search bing for python tutorials"})
+    assert res_bing.success is True
+    assert "bing.com/search?q=python+tutorials" in page.url
+
+
+def test_browser_search_respects_default_engine_env_var(monkeypatch) -> None:
+    controller, page = _create_mock_controller()
+    tool = BrowserSearchTool(controller)
+
+    monkeypatch.setenv("NIRA_DEFAULT_SEARCH_ENGINE", "duckduckgo")
+    res = tool.execute({"query": "artificial intelligence"})
+    assert res.success is True
+    assert "duckduckgo.com/?q=artificial+intelligence" in page.url
+
+
+def test_browser_stealth_constants_and_profile_init() -> None:
+    from tools.browser.browser import (
+        DEFAULT_STEALTH_ARGS,
+        DEFAULT_IGNORE_DEFAULT_ARGS,
+        DEFAULT_USER_AGENT,
+        STEALTH_INIT_SCRIPT,
+        BrowserController,
+    )
+
+    assert "--disable-blink-features=AutomationControlled" in DEFAULT_STEALTH_ARGS
+    assert "--enable-automation" in DEFAULT_IGNORE_DEFAULT_ARGS
+    assert "Chrome" in DEFAULT_USER_AGENT
+    assert "navigator.webdriver" in STEALTH_INIT_SCRIPT
+
+    ctrl = BrowserController(user_data_dir="test_profile_dir")
+    assert "test_profile_dir" in str(ctrl._storage_state_path)
+    assert ctrl._storage_state_path.name == "browser_state.json"
+
+
+def test_browser_reports_verification_note_on_bot_challenge() -> None:
+    controller, page = _create_mock_controller(
+        initial_url="https://www.google.com/sorry/index?continue=..."
+    )
+    # Mock page properties
+    page.url = "https://www.google.com/sorry/index?continue=..."
+    page._title = "Sorry..."
+
+    res = controller.open("https://www.google.com/sorry/index?continue=...")
+    assert res.success is True
+    assert "Verification required" in res.message
+
     
