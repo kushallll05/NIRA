@@ -104,3 +104,62 @@ def test_cognitive_engine_forms_memory(
     )
 
     assert memories[0].memory_type == "project"
+
+
+def test_cognitive_engine_searches_web_when_no_local_info(tmp_path) -> None:
+    from learning.web.learner import WebLearner
+    from learning.web.verifier import VerifiedFact
+    from unittest.mock import MagicMock
+
+    engine = create_engine(tmp_path)
+    mock_learner = MagicMock(spec=WebLearner)
+    mock_learner.learn.return_value = VerifiedFact(
+        topic="case happening of the nvidia guy",
+        summary="The DOJ has issued subpoenas to Nvidia and Jensen Huang in an antitrust investigation.",
+        confidence=0.85,
+        sources=["https://news.example.com/nvidia-probe"],
+    )
+    engine.web_learner = mock_learner
+
+    # 1. Informational query detection
+    assert engine._is_informational_query("what is the case happening of the nvidia guy") is True
+    assert engine._is_informational_query("how are you doing today") is False
+    assert engine._is_informational_query("what is my password") is False
+
+    # 2. Context building triggers web search when no local knowledge exists
+    context = engine._build_context("what is the case happening of the nvidia guy")
+    assert len(context.web_knowledge) == 1
+    assert "DOJ has issued subpoenas" in context.web_knowledge[0]["summary"]
+    mock_learner.learn.assert_called_once()
+
+
+def test_cognitive_engine_reactive_fallback_on_cutoff_response(tmp_path) -> None:
+    from learning.web.learner import WebLearner
+    from learning.web.verifier import VerifiedFact
+    from unittest.mock import MagicMock
+
+    class OutdatedModel:
+        def generate(self, prompt: str, system_prompt: str | None = None) -> str:
+            return "As of my last update, details haven't been widely publicized."
+
+    database_path = tmp_path / "test_memory_fallback.db"
+    memory = MemoryManager(store=MemoryStore(database_path=str(database_path)))
+    engine = CognitiveEngine(
+        model=OutdatedModel(),
+        conversation=ConversationManager(),
+        memory=memory,
+        memory_formation=MemoryFormation(memory=memory),
+    )
+
+    mock_learner = MagicMock(spec=WebLearner)
+    mock_learner.learn.return_value = VerifiedFact(
+        topic="the nvidia guy",
+        summary="DOJ antitrust probe escalates with subpoenas to Nvidia.",
+        confidence=0.9,
+        sources=["https://bloomberg.com/nvidia"],
+    )
+    engine.web_learner = mock_learner
+
+    response = engine.respond("what is the case happening of the nvidia guy")
+    assert "DOJ antitrust probe escalates" in response
+    assert "https://bloomberg.com/nvidia" in response

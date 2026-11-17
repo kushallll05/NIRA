@@ -14,6 +14,7 @@ class Context:
     def __init__(self) -> None:
         self.messages: list[ConversationMessage] = []
         self.memories: list[Memory] = []
+        self.web_knowledge: list[dict[str, str | list[str]]] = []
         self.current_focus: str | None = None
 
     def add_message(self, role: str, content: str) -> None:
@@ -23,6 +24,18 @@ class Context:
 
     def add_memory(self, memory: Memory) -> None:
         self.memories.append(memory)
+
+    def add_web_knowledge(
+        self,
+        topic: str,
+        summary: str,
+        sources: list[str] | None = None,
+    ) -> None:
+        self.web_knowledge.append({
+            "topic": topic,
+            "summary": summary,
+            "sources": sources or [],
+        })
 
     def build_prompt(self) -> str:
         sections: list[str] = []
@@ -43,6 +56,20 @@ class Context:
                 if content:
                     content = content[:self.MAX_MEMORY_CHARS]
                     sections.append(f"- {content}")
+
+        if self.web_knowledge:
+            sections.append(
+                "Verified Real-Time Web Knowledge (Retrieved live from the web):\n"
+                "Prioritize this factual knowledge as current ground truth. "
+                "Use it to answer accurately and cite sources when relevant:"
+            )
+
+            for item in self.web_knowledge:
+                summary = str(item.get("summary", "")).strip()
+                sources = item.get("sources", [])
+                src_str = ", ".join(sources[:3]) if sources else "Web"
+                if summary:
+                    sections.append(f"- {summary} (Sources: {src_str})")
 
         if self.messages:
             recent_messages = self.messages[-self.MAX_RECENT_MESSAGES:]

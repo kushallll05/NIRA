@@ -47,23 +47,55 @@ class WebSearcher:
         self.session.headers.update({"User-Agent": self.USER_AGENT})
 
     def search(self, query: str, max_results: int = 5) -> list[SearchResult]:
-        """Perform a web search and return the top search results."""
+        """Perform a web search and return the top search results with multi-tier fallback."""
         if not query or not query.strip():
             return []
 
         clean_query = query.strip()
+
+        # 1. Primary: DuckDuckGo standard HTML endpoint
         try:
             response = self.session.post(
                 self.SEARCH_ENDPOINT,
                 data={"q": clean_query},
                 timeout=self.timeout,
             )
-            if response.status_code != 200:
-                return []
-
-            return self._parse_duckduckgo_html(response.text, max_results=max_results)
+            if response.status_code == 200:
+                results = self._parse_duckduckgo_html(response.text, max_results=max_results)
+                if results:
+                    return results
         except Exception:
-            return []
+            pass
+
+        # 2. Secondary fallback: DuckDuckGo Lite endpoint
+        try:
+            response = self.session.post(
+                "https://lite.duckduckgo.com/lite/",
+                data={"q": clean_query},
+                timeout=self.timeout,
+            )
+            if response.status_code == 200:
+                results = self._parse_duckduckgo_lite_html(response.text, max_results=max_results)
+                if results:
+                    return results
+        except Exception:
+            pass
+
+        # 3. Tertiary fallback: DuckDuckGo Instant Answer JSON API
+        try:
+            response = self.session.get(
+                "https://api.duckduckgo.com/",
+                params={"q": clean_query, "format": "json", "no_html": "1", "skip_disambig": "1"},
+                timeout=self.timeout,
+            )
+            if response.status_code == 200:
+                results = self._parse_duckduckgo_json(response.json(), max_results=max_results)
+                if results:
+                    return results
+        except Exception:
+            pass
+
+        return []
 
     def fetch_url(self, url: str, max_bytes: int = 500_000) -> str:
         """Fetch raw HTML content from a URL safely."""
@@ -169,4 +201,58 @@ class WebSearcher:
         """Remove HTML tags and unescape entities."""
         cleaned = re.sub(r"<[^>]+>", "", text)
         return html.unescape(cleaned).strip()
+
+    def _parse_duckduckgo_lite_html(
+        self,
+        raw_html: str,
+        max_results: int = 5,
+    ) -> list[SearchResult]:
+        """Extract results from DuckDuckGo Lite HTML response."""
+        results: list[SearchResult] = []
+        links = re.findall(
+            r'<a[^>]*class="[^"]*result-link[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+            raw_html,
+            flags=re.DOTALL,
+        )
+        snippets = re.findall(
+            r'<td[^>]*class="[^"]*result-snippet[^"]*"[^>]*>(.*?)</td>',
+            raw_html,
+            flags=re.DOTALL,
+        )
+
+        for idx, (raw_url, raw_title) in enumerate(links):
+            if len(results) >= max_results:
+                break
+            url = self._clean_duckduckgo_url(raw_url)
+            title = self._clean_tags(raw_title)
+            snippet = self._clean_tags(snippets[idx]) if idx < len(snippets) else ""
+            if url and title:
+                results.append(SearchResult(title=title, url=url, snippet=snippet))
+
+        return results
+
+    def _parse_duckduckgo_json(
+        self,
+        data: dict,
+        max_results: int = 5,
+    ) -> list[SearchResult]:
+        """Extract results from DuckDuckGo Instant Answer JSON response."""
+        results: list[SearchResult] = []
+        abstract_text = data.get("AbstractText", "")
+        abstract_url = data.get("AbstractURL", "")
+        heading = data.get("Heading", "")
+        if abstract_text and abstract_url:
+            results.append(SearchResult(title=heading or "Summary", url=abstract_url, snippet=abstract_text))
+
+        related = data.get("RelatedTopics", [])
+        for item in related:
+            if len(results) >= max_results:
+                break
+            if isinstance(item, dict) and item.get("FirstURL") and item.get("Text"):
+                results.append(SearchResult(
+                    title=item.get("Text", "")[:60],
+                    url=item.get("FirstURL", ""),
+                    snippet=item.get("Text", ""),
+                ))
+        return results
 

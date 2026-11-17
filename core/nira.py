@@ -163,11 +163,20 @@ class NiraCore:
         self.memory = MemoryManager(store=self.memory_store)
         self.memory_formation = MemoryFormation(memory=self.memory)
         self.conversation = ConversationManager()
+        # Web Learning & Knowledge Base
+        self.knowledge_base = KnowledgeBase()
+        self.web_learner = WebLearner(
+            knowledge_base=self.knowledge_base,
+            events=self.events,
+        )
+
         self.cognitive_engine = CognitiveEngine(
             model=self.model,
             conversation=self.conversation,
             memory=self.memory,
             memory_formation=self.memory_formation,
+            web_learner=self.web_learner,
+            knowledge_base=self.knowledge_base,
         )
 
         # Planning
@@ -289,12 +298,7 @@ class NiraCore:
         self.tool_registry.register(VaultLockTool(vault=self.vault))
         self.tool_registry.register(VaultStatusTool(vault=self.vault))
 
-        # Web Learning & Knowledge Base
-        self.knowledge_base = KnowledgeBase()
-        self.web_learner = WebLearner(
-            knowledge_base=self.knowledge_base,
-            events=self.events,
-        )
+        # Web Learning & Knowledge Base Tools
         self.tool_registry.register(WebResearchTool(learner=self.web_learner))
         self.tool_registry.register(QueryKnowledgeTool(knowledge_base=self.knowledge_base))
         self.tool_registry.register(RecheckKnowledgeTool(learner=self.web_learner))

@@ -156,12 +156,16 @@ class CognitiveEngine:
         memory: MemoryManager,
         memory_formation: MemoryFormation,
         vault: Any | None = None,
+        web_learner: Any | None = None,
+        knowledge_base: Any | None = None,
     ) -> None:
         self.model = model
         self.conversation = conversation
         self.memory = memory
         self.memory_formation = memory_formation
         self.vault = vault
+        self.web_learner = web_learner
+        self.knowledge_base = knowledge_base
 
     def respond(self, user_input: str) -> str:
         """Process a user message and generate Nira's response."""
@@ -193,6 +197,18 @@ class CognitiveEngine:
                 system_prompt=system_prompt,
             )
             response = self._clean_runaway_output(response)
+
+            if self._response_lacks_info(response) and self.web_learner is not None:
+                clean_topic = self._extract_clean_search_topic(user_input)
+                try:
+                    fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                    if fact and fact.summary:
+                        fresh_resp = fact.summary
+                        if fact.sources:
+                            fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
+                        response = fresh_resp
+                except Exception:
+                    pass
 
         self.conversation.add_assistant_message(response)
         self.memory_formation.process(user_input)
@@ -829,8 +845,87 @@ class CognitiveEngine:
             extracted_target=remainder_for_title,
         )
 
+    _LACK_OF_INFO_PATTERNS = (
+        r"as of my last update",
+        r"my knowledge cutoff",
+        r"my last update",
+        r"haven't been widely publicized",
+        r"details haven't been widely publicized",
+        r"i don't have access to real-time",
+        r"i do not have access to real-time",
+        r"i don't have real-time",
+        r"i do not possess real-time",
+        r"i don't have current",
+        r"i do not have current",
+        r"i cannot browse the internet",
+        r"i'm unable to browse the internet",
+        r"not aware of any recent",
+        r"not aware of recent",
+    )
+
+    def _response_lacks_info(self, response_text: str) -> bool:
+        if not response_text:
+            return False
+        lowered = response_text.lower()
+        return any(re.search(pat, lowered) for pat in self._LACK_OF_INFO_PATTERNS)
+
+    @staticmethod
+    def _extract_clean_search_topic(text: str) -> str:
+        """Extract a clean keyword search topic from user question."""
+        cleaned = text.strip().rstrip("?.!")
+        patterns = (
+            r"^(?:(?:what\s+is\s+the\s+case\s+happening\s+of|what\s+is\s+the\s+case\s+with|what\s+is\s+happening\s+with|what\s+happened\s+to|what\s+happened\s+with))\s+",
+            r"^(?:(?:what\s+is\s+the\s+latest\s+on|what\s+are\s+the\s+latest\s+developments\s+in|what\s+are\s+the\s+latest\s+developments\s+on|what\s+are\s+the\s+latest))\s+",
+            r"^(?:(?:tell\s+me\s+about\s+the\s+case\s+of|tell\s+me\s+about\s+the\s+case\s+happening\s+of|tell\s+me\s+about|tell\s+me))\s+",
+            r"^(?:(?:what\s+is\s+the|what\s+are\s+the|who\s+is\s+the|who\s+was\s+the|who\s+is|who\s+are|what\s+is|what\s+are|where\s+is|when\s+is|how\s+is))\s+",
+        )
+        for pattern in patterns:
+            cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
+        return cleaned or text.strip()
+
+    def _is_informational_query(self, text: str) -> bool:
+        """Check if user query is asking for external/real-world facts or news."""
+        if not text:
+            return False
+        lowered = text.strip().lower()
+
+        # Casual conversational phrases that definitely don't need web search
+        casual_phrases = (
+            "hello", "hi", "hey", "good morning", "good evening", "good night",
+            "how are you", "what's up", "whats up", "how do you do", "yo",
+            "thank you", "thanks", "bye", "goodbye", "see you", "haha", "lol",
+            "who are you", "what are you", "what can you do", "help me",
+            "i am", "im", "my name is", "nice to meet you",
+        )
+        if any(lowered == p or lowered.startswith(p + " ") for p in casual_phrases):
+            return False
+
+        # Inquiries about user's own data/memory (handled by local memory / vault)
+        if any(p in lowered for p in ("my password", "my name", "my email", "my phone", "remember that", "save my")):
+            return False
+
+        # Factual, entity, news, current events, or real-world inquiries:
+        info_markers = (
+            r"\b(?:case happening|case of|happened to|happening with|news on|news about|latest on|update on)\b",
+            r"\b(?:what is the case|who is the current|who is the ceo|who won|who is)\b",
+            r"\b(?:what happened|what is happening|what are the latest|what are recent)\b",
+            r"\b(?:stock price|market update|net worth|score of|match score)\b",
+            r"\b(?:explain how|how does|how do)\s+.+\s+work",
+            r"\b(?:find sources|tell me about the case|tell me about)\b",
+        )
+        for pattern in info_markers:
+            if re.search(pattern, lowered):
+                return True
+
+        words = lowered.split()
+        if len(words) >= 4 and words[0] in ("what", "who", "when", "where", "why", "how"):
+            if not any(w in words for w in ("you", "your", "i", "my", "we", "our")):
+                return True
+
+        return False
+
     def _build_context(self, user_input: str) -> Context:
-        """Build cognitive context from conversation and memory."""
+        """Build cognitive context from conversation, memory, and web knowledge."""
 
         context = Context()
         session = self.conversation.active_session
@@ -838,7 +933,6 @@ class CognitiveEngine:
 
         for message in session.get_messages():
             context.messages.append(message)
-
 
         memories = self.memory.search(
             query=user_input,
@@ -848,6 +942,24 @@ class CognitiveEngine:
         for memory in memories:
             context.add_memory(memory)
 
+        # 1. Check local KnowledgeBase first
+        has_knowledge = False
+        if self.knowledge_base is not None:
+            cached_facts = self.knowledge_base.query(user_input)
+            if cached_facts:
+                for fact in cached_facts:
+                    context.add_web_knowledge(fact.topic, fact.summary, fact.sources)
+                has_knowledge = True
+
+        # 2. If no local knowledge exists and query is asking for external/web facts, search the web!
+        if not has_knowledge and self.web_learner is not None and self._is_informational_query(user_input):
+            clean_topic = self._extract_clean_search_topic(user_input)
+            try:
+                fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                if fact and fact.summary:
+                    context.add_web_knowledge(fact.topic, fact.summary, fact.sources)
+            except Exception:
+                pass
 
         return context
 
@@ -880,6 +992,17 @@ class CognitiveEngine:
                     prompt=context.build_prompt(),
                     system_prompt=system_prompt,
                 )
+                if self._response_lacks_info(response) and self.web_learner is not None:
+                    clean_topic = self._extract_clean_search_topic(user_input)
+                    try:
+                        fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                        if fact and fact.summary:
+                            fresh_resp = fact.summary
+                            if fact.sources:
+                                fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
+                            response = fresh_resp
+                    except Exception:
+                        pass
                 on_token(response)
             else:
                 response_parts = []
@@ -913,6 +1036,19 @@ class CognitiveEngine:
                     on_token(token)
 
                 response = "".join(response_parts).strip()
+
+                if self._response_lacks_info(response) and self.web_learner is not None:
+                    clean_topic = self._extract_clean_search_topic(user_input)
+                    try:
+                        fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                        if fact and fact.summary:
+                            fresh_resp = fact.summary
+                            if fact.sources:
+                                fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
+                            on_token(f"\n\n[Live Web Update]: {fresh_resp}")
+                            response = fresh_resp
+                    except Exception:
+                        pass
 
         self.conversation.add_assistant_message(response)
         self.memory_formation.process(user_input)
@@ -954,6 +1090,9 @@ class CognitiveEngine:
             "- Learning: explain at the user's level.\n"
             "- Sensitive topics: direct, factual, and non-judgmental.\n\n"
             "RELIABILITY:\n"
+            "- When Verified Real-Time Web Knowledge is present in context, treat it as current ground truth. "
+            "Incorporate those verified facts directly and cite sources when helpful.\n"
+            "- Never say 'as of my last update' or 'details haven't been widely publicized' when web knowledge is available.\n"
             "- Do not claim human experiences or feelings as literal facts.\n"
             "- Be honest when uncertain and never invent information.\n"
             "- Use relevant memories when helpful, but never treat memories "
