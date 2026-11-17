@@ -525,6 +525,18 @@ def test_action_resolver_resolves_scrape_and_check_online() -> None:
     assert res2.action.tool_name == "learning.web_research"
     assert "defendant" in res2.action.arguments["topic"].lower()
 
+    # 3. Search for more information about nivida guy (prefers web_research over browser.search)
+    res3 = resolver.resolve(PlanStep(description="Search for more information about Nivida guy"))
+    assert res3.success is True
+    assert res3.action.tool_name == "learning.web_research"
+    assert res3.action.arguments["topic"] == "nvidia guy"
+
+    # 4. Search the web for more information about nivida guy
+    res4 = resolver.resolve(PlanStep(description="Search the web for more information about Nivida guy"))
+    assert res4.success is True
+    assert res4.action.tool_name == "learning.web_research"
+    assert res4.action.arguments["topic"] == "nvidia guy"
+
 
 
 

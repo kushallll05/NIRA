@@ -864,6 +864,9 @@ class CognitiveEngine:
                 resolved = self._resolve_contextual_topic(user_input)
                 if resolved and resolved != user_input:
                     remainder_for_title = resolved
+            else:
+                remainder_for_title = re.sub(r"\bnivida\b", "nvidia", remainder_for_title, flags=re.IGNORECASE)
+                remainder_for_title = re.sub(r"\bgoogel\b", "google", remainder_for_title, flags=re.IGNORECASE)
             if any(keyword in lowered for keyword in _SYSTEM_KEYWORDS):
                 action_type = "system"
         elif any(keyword in lowered for keyword in _BROWSE_KEYWORDS):
@@ -934,6 +937,8 @@ class CognitiveEngine:
         for pattern in patterns:
             cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
         cleaned = re.sub(r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$", "", cleaned, flags=re.IGNORECASE).strip()
+        cleaned = re.sub(r"\bnivida\b", "nvidia", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\bgoogel\b", "google", cleaned, flags=re.IGNORECASE)
         return cleaned or text.strip()
 
     def _resolve_contextual_topic(self, user_input: str) -> str:
@@ -992,7 +997,8 @@ class CognitiveEngine:
                 return f"{context_subject} theft how stolen".strip()
             return f"{context_subject} case details".strip()
 
-        return cleaned or user_input
+        resolved = cleaned or user_input
+        return re.sub(r"\bnivida\b", "nvidia", resolved, flags=re.IGNORECASE)
 
     def _is_informational_query(self, text: str) -> bool:
         """Check if user query is asking for external/real-world facts or news."""
@@ -1131,6 +1137,8 @@ class CognitiveEngine:
             else:
                 response_parts = []
                 stopped = False
+                buffer = []
+                buffer_flushed = False
 
                 for token in stream_method(
                     prompt=context.build_prompt(),
@@ -1152,16 +1160,40 @@ class CognitiveEngine:
                             valid_part = candidate[current_len:cutoff]
                             if valid_part:
                                 response_parts.append(valid_part)
-                                on_token(valid_part)
+                                if buffer_flushed:
+                                    on_token(valid_part)
+                                else:
+                                    buffer.append(valid_part)
                         stopped = True
                         break
 
                     response_parts.append(token)
-                    on_token(token)
+
+                    if not buffer_flushed:
+                        buffer.append(token)
+                        curr_text = "".join(buffer)
+                        # Check for lack-of-info refusal early
+                        if self._response_lacks_info(curr_text):
+                            stopped = True
+                            buffer.clear()
+                            response_parts.clear()
+                            break
+
+                        if len(curr_text) >= 120 or any(p in token for p in (".", "!", "?", "\n")):
+                            on_token(curr_text)
+                            buffer_flushed = True
+                    else:
+                        on_token(token)
+
+                if not buffer_flushed and buffer:
+                    curr_text = "".join(buffer)
+                    if not self._response_lacks_info(curr_text):
+                        on_token(curr_text)
+                        buffer_flushed = True
 
                 response = "".join(response_parts).strip()
 
-                if self._response_lacks_info(response) and self.web_learner is not None:
+                if (not buffer_flushed or self._response_lacks_info(response)) and self.web_learner is not None:
                     clean_topic = self._resolve_contextual_topic(user_input)
                     try:
                         fact = self.web_learner.learn(topic=clean_topic, query=user_input)
@@ -1169,7 +1201,10 @@ class CognitiveEngine:
                             fresh_resp = fact.summary
                             if fact.sources:
                                 fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
-                            on_token(f"\n\n[Live Web Update]: {fresh_resp}")
+                            if buffer_flushed:
+                                on_token(f"\n\n[Live Web Update]: {fresh_resp}")
+                            else:
+                                on_token(fresh_resp)
                             response = fresh_resp
                     except Exception:
                         pass

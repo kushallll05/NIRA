@@ -172,13 +172,24 @@ class FactVerifier:
         if not snippets:
             return f"Information about {topic}."
 
-        # Prefer first snippet that mentions the topic keywords
-        keywords = set(re.findall(r"\b\w{3,}\b", topic.lower()))
-        for snip in snippets:
-            words = set(re.findall(r"\b\w{3,}\b", snip.lower()))
-            if keywords & words and len(snip.split()) >= 4:
-                # Strip excessive whitespace
-                return re.sub(r"\s+", " ", snip).strip()
+        clean_snips = [re.sub(r"\s+", " ", s).strip() for s in snippets if s.strip()]
+        if not clean_snips:
+            return f"Information about {topic}."
 
-        return re.sub(r"\s+", " ", snippets[0]).strip()
+        keywords = set(re.findall(r"\b\w{3,}\b", topic.lower()))
+        matched_snips: list[str] = []
+
+        for snip in clean_snips:
+            words = set(re.findall(r"\b\w{3,}\b", snip.lower()))
+            if (keywords & words or len(words) >= 5) and len(snip.split()) >= 4:
+                # Avoid duplicate / overlapping snippet content
+                if not any(snip in m or m in snip for m in matched_snips):
+                    matched_snips.append(snip)
+                    if len(matched_snips) >= 2:
+                        break
+
+        if matched_snips:
+            return " ".join(matched_snips)
+
+        return clean_snips[0]
 

@@ -286,5 +286,23 @@ def test_planning_engine_research_queries() -> None:
     assert len(p3.steps) == 1
     assert p3.steps[0].description == "Research the history of space travel"
 
+    # Scrape with entity typo
+    g4 = manager.add_goal(
+        title="Scrape more information about nivida guy",
+        description="hi can uh scrape more information about nivida guy",
+    )
+    p4 = planner.create_plan(g4)
+    assert len(p4.steps) == 1
+    assert p4.steps[0].description == "Research nvidia guy"
+
+    # Search web for tutorial
+    g5 = manager.add_goal(
+        title="search the web for python tutorial",
+        description="search the web for python tutorial",
+    )
+    p5 = planner.create_plan(g5)
+    assert len(p5.steps) == 1
+    assert p5.steps[0].description == "Research python tutorial"
+
 
 

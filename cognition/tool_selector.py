@@ -248,6 +248,7 @@ class ToolSelector:
         if research_match:
             raw_topic = research_match.group(1).strip().strip("'\"")
             clean_topic = re.sub(r"[\.!?]+$", "", raw_topic).strip()
+            clean_topic = re.sub(r"\bnivida\b", "nvidia", clean_topic, flags=re.IGNORECASE)
             if self.registry.has("learning.web_research"):
                 return self._build_action(
                     instruction=instruction,
@@ -752,13 +753,20 @@ class ToolSelector:
             instruction.strip(),
             flags=re.IGNORECASE,
         )
-        if (
-            search_match
-            and tool_name in ("browser.open", "browser.navigate")
-            and self.registry.has("browser.search")
-        ):
-            tool_name = "browser.search"
-            arguments = {"query": search_match.group(1).strip()}
+        if search_match and tool_name in ("browser.open", "browser.navigate"):
+            raw_q = search_match.group(1).strip()
+            is_info_search = any(k in raw_q.lower() for k in (
+                "info", "information", "detail", "scrape", "learn", "news", "latest",
+                "case", "nvidia", "nivida", "quantum", "development", "source", "facts"
+            ))
+            if self.registry.has("learning.web_research") and is_info_search:
+                clean_t = re.sub(r"^(?:more\s+)?info(?:rmation)?\s+(?:about|on|for)\s+", "", raw_q, flags=re.IGNORECASE).strip() or raw_q
+                clean_t = re.sub(r"\bnivida\b", "nvidia", clean_t, flags=re.IGNORECASE)
+                tool_name = "learning.web_research"
+                arguments = {"topic": clean_t}
+            elif self.registry.has("browser.search"):
+                tool_name = "browser.search"
+                arguments = {"query": raw_q}
 
         if not self.registry.has(tool_name):
             return ToolSelection(

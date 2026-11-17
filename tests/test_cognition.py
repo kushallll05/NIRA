@@ -224,3 +224,54 @@ def test_scrape_online_intent_and_contextual_resolution(tmp_path) -> None:
     assert "former Valeo engineer allegedly downloaded 6GB of code" in response
     assert "https://news.example.com/valeo-nvidia" in response
 
+
+def test_respond_stream_intercepts_streaming_deflection(tmp_path) -> None:
+    from learning.web.learner import WebLearner
+    from learning.web.verifier import VerifiedFact
+    from unittest.mock import MagicMock
+
+    class StreamingDeflectingModel:
+        def generate_stream(self, prompt: str, system_prompt: str | None = None):
+            yield "As of my last update, details "
+            yield "haven't been widely publicized. "
+            yield "You can try using tools like Scrapy to scrape data."
+
+    database_path = tmp_path / "test_stream_deflection.db"
+    memory = MemoryManager(store=MemoryStore(database_path=str(database_path)))
+    engine = CognitiveEngine(
+        model=StreamingDeflectingModel(),
+        conversation=ConversationManager(),
+        memory=memory,
+        memory_formation=MemoryFormation(memory=memory),
+    )
+
+    mock_learner = MagicMock(spec=WebLearner)
+    mock_learner.learn.return_value = VerifiedFact(
+        topic="the nvidia guy",
+        summary="Federal prosecutors charged former engineer Mohammad Moniruzzaman with trade secret theft.",
+        confidence=0.92,
+        sources=["https://reuters.com/tech-nvidia"],
+    )
+    engine.web_learner = mock_learner
+
+    tokens = []
+    response = engine.respond_stream("what is the case happening of the nvidia guy", on_token=tokens.append)
+    full_output = "".join(tokens)
+
+    # Verify that the deflection was NOT streamed to the user
+    assert "As of my last update" not in full_output
+    assert "Scrapy" not in full_output
+    # Verify that the real live facts and sources WERE streamed
+    assert "charged former engineer Mohammad Moniruzzaman" in full_output
+    assert "https://reuters.com/tech-nvidia" in full_output
+
+
+def test_understand_intent_normalizes_entity_typos(tmp_path) -> None:
+    engine = create_engine(tmp_path)
+    intent = engine.understand_intent("hi can uh scrape more information about nivida guy")
+    assert intent.requires_action is True
+    assert intent.action_type == "search"
+    assert "nvidia guy" in intent.goal_title.lower()
+    assert "nivida" not in intent.goal_title.lower()
+
+

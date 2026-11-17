@@ -255,6 +255,7 @@ class ActionResolver:
         if research_match:
             raw_topic = research_match.group(1).strip().strip("'\"")
             clean_topic = re.sub(r"[\.!?]+$", "", raw_topic).strip()
+            clean_topic = re.sub(r"\bnivida\b", "nvidia", clean_topic, flags=re.IGNORECASE)
             if self.registry.has("learning.web_research"):
                 return Action(
                     tool_name="learning.web_research",
@@ -535,15 +536,29 @@ class ActionResolver:
 
         for pattern in search_patterns:
             match = re.match(pattern, text, flags=re.IGNORECASE)
-            if match and self.registry.has("browser.search"):
+            if match:
                 raw_query = match.group(1).strip()
                 query = clean_search_query(raw_query) or raw_query
                 if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
-                    return Action(
-                        tool_name="browser.search",
-                        arguments={"query": query},
-                        description=description,
-                    )
+                    is_info_search = any(k in query.lower() for k in (
+                        "info", "information", "detail", "scrape", "learn", "news", "latest",
+                        "case", "nvidia", "nivida", "quantum", "development", "source", "facts",
+                        "who", "what", "how", "why", "happened", "happening"
+                    ))
+                    if self.registry.has("learning.web_research") and is_info_search:
+                        clean_topic = re.sub(r"^(?:more\s+)?info(?:rmation)?\s+(?:about|on|for)\s+", "", query, flags=re.IGNORECASE).strip() or query
+                        clean_topic = re.sub(r"\bnivida\b", "nvidia", clean_topic, flags=re.IGNORECASE)
+                        return Action(
+                            tool_name="learning.web_research",
+                            arguments={"topic": clean_topic},
+                            description=description,
+                        )
+                    if self.registry.has("browser.search"):
+                        return Action(
+                            tool_name="browser.search",
+                            arguments={"query": query},
+                            description=description,
+                        )
 
         # Desktop: Close App / Browser Tab
         close_match = re.match(

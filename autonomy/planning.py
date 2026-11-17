@@ -112,6 +112,17 @@ class PlanningEngine:
             goal.active_plan = plan
             return plan
 
+        research_query = self._extract_research_query(goal.title)
+        if not research_query and goal.description:
+            research_query = self._extract_research_query(goal.description)
+        if research_query:
+            plan = Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Research {research_query}")],
+            )
+            goal.active_plan = plan
+            return plan
+
         google_query = self._extract_google_search_query(goal.title)
         if not google_query and goal.description:
             google_query = self._extract_google_search_query(goal.description)
@@ -143,17 +154,6 @@ class PlanningEngine:
             plan = Plan(
                 goal_id=goal.goal_id,
                 steps=[PlanStep(description=single_step)],
-            )
-            goal.active_plan = plan
-            return plan
-
-        research_query = self._extract_research_query(goal.title)
-        if not research_query and goal.description:
-            research_query = self._extract_research_query(goal.description)
-        if research_query:
-            plan = Plan(
-                goal_id=goal.goal_id,
-                steps=[PlanStep(description=f"Research {research_query}")],
             )
             goal.active_plan = plan
             return plan
@@ -217,6 +217,15 @@ class PlanningEngine:
                 steps=[PlanStep(description=f"Search YouTube for {yt_query}")],
             )
 
+        research_query = self._extract_research_query(goal.title)
+        if not research_query and goal.description:
+            research_query = self._extract_research_query(goal.description)
+        if research_query:
+            return Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Research {research_query}")],
+            )
+
         google_query = self._extract_google_search_query(goal.title)
         if not google_query and goal.description:
             google_query = self._extract_google_search_query(goal.description)
@@ -244,15 +253,6 @@ class PlanningEngine:
             return Plan(
                 goal_id=goal.goal_id,
                 steps=[PlanStep(description=single_step)],
-            )
-
-        research_query = self._extract_research_query(goal.title)
-        if not research_query and goal.description:
-            research_query = self._extract_research_query(goal.description)
-        if research_query:
-            return Plan(
-                goal_id=goal.goal_id,
-                steps=[PlanStep(description=f"Research {research_query}")],
             )
 
         if not isinstance(response, str) or not response.strip():
@@ -455,16 +455,28 @@ class PlanningEngine:
             raw = p5.group(1).strip()
             return clean_search_query(raw) or raw
 
-        # 6. Explicit web search: search the web for <query> / search web for <query>
-        p6 = re.match(
-            r"^(?:please\s+)?search\s+(?:the\s+web|the\s+internet|web)\s+(?:for\s+)?(.+)$",
-            lowered,
-        )
-        if p6 and "youtube" not in lowered:
-            raw = p6.group(1).strip()
-            return clean_search_query(raw) or raw
-
-        return None
+    @staticmethod
+    def _clean_research_topic(raw: str) -> str:
+        cleaned = raw.strip().strip("'\"")
+        cleaned = re.sub(r"[\.!?]+$", "", cleaned).strip()
+        cleaned = re.sub(
+            r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
+        # Autocorrect common entity and brand typos
+        entity_typos = {
+            r"\bnivida\b": "nvidia",
+            r"\bgoogel\b": "google",
+            r"\bgoogl\b": "google",
+            r"\bamdd\b": "amd",
+            r"\byotube\b": "youtube",
+            r"\byoutub\b": "youtube",
+        }
+        for pat, repl in entity_typos.items():
+            cleaned = re.sub(pat, repl, cleaned, flags=re.IGNORECASE)
+        return cleaned
 
     @staticmethod
     def _extract_research_query(text: str) -> str | None:
@@ -472,47 +484,66 @@ class PlanningEngine:
             return None
         raw_text = text.strip()
 
-        # 1. Direct research / web research / learn about <topic>
+        # 1. Direct research / web research / learn about / do research on
         p1 = re.match(
-            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:research|web\s+research|learn\s+about|do\s+research\s+on)\s+(.+)$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|hi|hello|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:research|web\s+research|learn\s+about|do\s+research\s+on)\s+(.+)$",
             raw_text,
             flags=re.IGNORECASE,
         )
         if p1:
             raw = p1.group(1).strip().strip("'\"")
-            return re.sub(r"[\.!?]+$", "", raw).strip()
+            return PlanningEngine._clean_research_topic(raw)
 
-        # 2. Find [N] [reliable] sources explaining/about/on/for <topic>
+        # 2. Scrape / check online / scrape more information / gather information
+        p_scrape = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|hi|hello|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:(?:(?:ch[eck]*k|ch?eck|chekc|chcek|chek)\s+online(?:\s+(?:and|to)\s+(?:scrape|search|find|gather))?)|scrape(?:\s+(?:the\s+web|online))?|gather|fetch)(?:\s+(?:more\s+)?(?:info|information|details|data))?(?:\s+(?:about|on|for|regarding))?\s+(.+)$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p_scrape:
+            raw = p_scrape.group(1).strip().strip("'\"")
+            return PlanningEngine._clean_research_topic(raw)
+
+        # 3. Find [N] [reliable] sources explaining/about/on/for <topic>
         p2 = re.match(
-            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:find|search\s+for|look\s+for|get)\s+(?:\w+\s+)?(?:reliable\s+|good\s+)?sources\s+(?:explaining|about|on|for)\s+(.+)$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|hi|hello|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:find|search\s+for|look\s+for|get|give\s+me)\s+(?:\w+\s+)?(?:reliable\s+|good\s+)?sources\s+(?:explaining|about|on|for)\s+(.+)$",
             raw_text,
             flags=re.IGNORECASE,
         )
         if p2:
             raw = p2.group(1).strip().strip("'\"")
-            return re.sub(r"[\.!?]+$", "", raw).strip()
+            return PlanningEngine._clean_research_topic(raw)
 
-        # 3. Find info / information on/about <topic>
+        # 4. Find info / information on/about <topic>
         p3 = re.match(
-            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:find|look\s+up|gather)\s+(?:info|information)\s+(?:on|about|for)\s+(.+)$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|hi|hello|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:find|look\s+up|gather|search\s+for)\s+(?:more\s+)?(?:info|information|details|data)\s+(?:on|about|for|regarding)\s+(.+)$",
             raw_text,
             flags=re.IGNORECASE,
         )
         if p3:
             raw = p3.group(1).strip().strip("'\"")
-            return re.sub(r"[\.!?]+$", "", raw).strip()
+            return PlanningEngine._clean_research_topic(raw)
 
-        # 4. What are the latest / recent developments / news in/on <topic>
+        # 5. What are the latest / recent developments / news in/on <topic>
         p4 = re.match(
-            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|bro|dude|please|pls|just|now)\s+)*(?:(?:what\s+(?:are|is)\s+(?:the\s+)?)?|(?:tell\s+me\s+about\s+(?:the\s+)?))?(latest|recent|current)\s+(.+)$",
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|hi|hello|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:(?:what\s+(?:are|is)\s+(?:the\s+)?)?|(?:tell\s+me\s+about\s+(?:the\s+)?))?(latest|recent|current)\s+(.+)$",
             raw_text,
             flags=re.IGNORECASE,
         )
         if p4:
             qualifier = p4.group(1).lower()
             raw = p4.group(2).strip().strip("'\"")
-            cleaned = re.sub(r"[\.!?]+$", "", raw).strip()
-            return f"{qualifier} {cleaned}"
+            return PlanningEngine._clean_research_topic(f"{qualifier} {raw}")
+
+        # 6. Explicit web search: search the web for <query> / search web for <query> / search online for <query>
+        p_web = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|hi|hello|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:search|look\s+up)\s+(?:the\s+web|the\s+internet|web|online)\s+(?:for\s+)?(.+)$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p_web and "youtube" not in raw_text.lower():
+            raw = p_web.group(1).strip().strip("'\"")
+            return PlanningEngine._clean_research_topic(raw)
 
         return None
 
