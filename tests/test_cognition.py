@@ -327,4 +327,46 @@ def test_zero_confidence_fallback_never_injected_into_web_knowledge(tmp_path) ->
     assert "Verified Real-Time Web Knowledge" not in prompt
 
 
+def test_broken_grammar_and_data_leak_followup(tmp_path) -> None:
+    engine = create_engine(tmp_path)
+
+    # 1. Turn 1 with typos and broken grammar: "what ths case which famous about nvidia guy latly"
+    t1 = "what ths case which famous about nvidia guy latly"
+    clean_t1 = engine._extract_clean_search_topic(t1)
+    assert "nvidia guy" in clean_t1
+    assert "case" in clean_t1
+
+    assert engine._is_informational_query(t1) is True
+
+    # Process Turn 1
+    engine.respond(t1)
+    assert engine.conversation.active_session.current_focus is not None
+    assert "nvidia" in engine.conversation.active_session.current_focus.lower()
+
+    # 2. Turn 2 clarification: "no it was something like data leak or something"
+    t2 = "no it was something like data leak or something"
+    assert engine._is_informational_query(t2) is True
+
+    resolved_t2 = engine._resolve_contextual_topic(t2)
+    assert "nvidia" in resolved_t2.lower()
+    assert "leak" in resolved_t2.lower()
+
+    # 3. Deflection interception for search suggestions
+    deflection_legal = (
+        "The legal case you're referring to is likely related to NVIDIA's recent dealings... "
+        "It might be helpful to search for that term on a reliable news source or a legal database."
+    )
+    deflection_forum = (
+        "Ah, data leaks are a common concern for tech companies... "
+        "It might be helpful to search for that term on a reliable news source or a cybersecurity forum."
+    )
+    assert engine._response_lacks_info(deflection_legal) is True
+    assert engine._response_lacks_info(deflection_forum) is True
+
+    # 4. Deflection phrases are stripped from runaway output
+    cleaned_resp = engine._clean_runaway_output(deflection_forum)
+    assert "cybersecurity forum" not in cleaned_resp
+
+
+
 

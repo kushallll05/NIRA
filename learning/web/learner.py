@@ -67,12 +67,30 @@ class WebLearner:
             ).strip()
 
             lower_target = (clean_topic or search_query).lower()
-            if "nvidia guy" in lower_target:
-                if any(w in lower_target for w in ("case", "lawsuit", "steal", "theft")):
-                    fallback_queries.append("nvidia trade secrets case lawsuit")
+            if "guy" in lower_target:
+                no_guy = re.sub(r"\b(?:the\s+)?(\w+)\s+guy\b", r"\1", clean_topic or search_query, flags=re.IGNORECASE).strip()
+                if no_guy and no_guy.lower() not in [q.lower() for q in fallback_queries]:
+                    fallback_queries.append(no_guy)
+
+            if "nvidia" in lower_target:
+                if any(w in lower_target for w in ("leak", "hack", "breach", "security")):
+                    fallback_queries.extend([
+                        "nvidia data leak hack",
+                        "nvidia security breach data leak",
+                        "nvidia lapsus data leak",
+                        "nvidia data leak",
+                    ])
+                elif any(w in lower_target for w in ("case", "lawsuit", "steal", "theft", "court")):
+                    fallback_queries.extend([
+                        "nvidia trade secrets case lawsuit",
+                        "valeo nvidia trade secret lawsuit",
+                        "nvidia case headlines",
+                    ])
                 else:
-                    fallback_queries.append("nvidia jensen huang news")
-                    fallback_queries.append("nvidia news")
+                    fallback_queries.extend([
+                        "nvidia jensen huang news",
+                        "nvidia news",
+                    ])
 
             if simplified and simplified.lower() not in [q.lower() for q in fallback_queries]:
                 fallback_queries.append(simplified)

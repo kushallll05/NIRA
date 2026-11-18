@@ -912,10 +912,19 @@ class CognitiveEngine:
         r"i do not possess real-time",
         r"i don't have current",
         r"i do not have current",
+        r"i don't have specific details",
+        r"i do not have specific details",
+        r"i don't have information about",
+        r"i do not have information about",
         r"i cannot browse the internet",
         r"i'm unable to browse the internet",
         r"not aware of any recent",
         r"not aware of recent",
+        r"helpful to search",
+        r"search for that term",
+        r"reliable news source",
+        r"cybersecurity forum",
+        r"legal database",
         r"tools like scrapy",
         r"scrapy or beautifulsoup",
         r"like scrapy or beautifulsoup",
@@ -932,12 +941,39 @@ class CognitiveEngine:
         return any(re.search(pat, lowered) for pat in self._LACK_OF_INFO_PATTERNS)
 
     @staticmethod
+    def _normalize_query_typos(text: str) -> str:
+        """Correct common typos, contractions, and phonetic misspellings in queries."""
+        substitutions = [
+            (r"\bths\b", "the"),
+            (r"\btht\b", "that"),
+            (r"\bwhch\b", "which"),
+            (r"\bwich\b", "which"),
+            (r"\blatly\b", "lately"),
+            (r"\bwat\b", "what"),
+            (r"\bwht\b", "what"),
+            (r"\babt\b", "about"),
+            (r"\bnivida\b", "nvidia"),
+            (r"\bnvida\b", "nvidia"),
+            (r"\bnvidea\b", "nvidia"),
+            (r"\bgoogel\b", "google"),
+            (r"\bgoogl\b", "google"),
+            (r"\bamdd\b", "amd"),
+            (r"\byotube\b", "youtube"),
+            (r"\byoutub\b", "youtube"),
+        ]
+        res = text
+        for pat, repl in substitutions:
+            res = re.sub(pat, repl, res, flags=re.IGNORECASE)
+        return res
+
+    @staticmethod
     def _strip_conversational_openers(text: str) -> str:
         """Strip conversational fillers, conversational disclaimers, and discourse markers."""
         cleaned = text.strip()
         opener_patterns = (
             r"^(?:(?:no\s+like|no\s+i\s+mean|i\s+mean|actually|no|wait|listen|just|well|so|bro|dude)\s*[,:]?\s*)+",
             r"^(?:(?:i\s+(?:want|wanna)\s+to\s+know|i\s+wanted\s+to\s+know|i\s+was\s+wondering|tell\s+me|can\s+you\s+tell\s+me|could\s+you\s+tell\s+me)\s+)+",
+            r"^(?:(?:no\s+)?(?:it\s+was\s+|it\s+is\s+|i\s+think\s+it\s+was\s+|wasn\'?t\s+it\s+)?(?:something\s+like|kind\s+of\s+like|like)\s+)+",
         )
         for pat in opener_patterns:
             cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE).strip()
@@ -982,9 +1018,11 @@ class CognitiveEngine:
     @classmethod
     def _extract_clean_search_topic(cls, text: str) -> str:
         """Extract a clean keyword search topic from user question."""
-        cleaned = cls._strip_conversational_openers(text)
+        normalized = cls._normalize_query_typos(text)
+        cleaned = cls._strip_conversational_openers(normalized)
         cleaned = cleaned.rstrip("?.!")
         patterns = (
+            r"^(?:what\s+(?:is\s+|are\s+)?(?:the\s+|this\s+|that\s+)?(?:case|incident|lawsuit|issue|scandal|controversy)?\s*(?:which\s+|that\s+)?(?:is\s+|was\s+)?(?:famous|known|popular)?\s*(?:about|on|regarding|with)?\s*)",
             r"^(?:(?:what\s+is\s+the\s+case\s+happening\s+of|what\s+is\s+the\s+case\s+with|what\s+is\s+happening\s+with|what\s+happened\s+to|what\s+happened\s+with))\s+",
             r"^(?:(?:what\s+(?:is|was)\s+)?(?:the\s+)?case\s+happening\s+(?:with|of)\s+)",
             r"^(?:(?:what\s+(?:is|was)\s+)?(?:the\s+)?case\s+(?:with|of|about)\s+)",
@@ -1005,7 +1043,7 @@ class CognitiveEngine:
                 cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
 
         cleaned = re.sub(
-            r"\s+(?:so\s+much\s+lately|so\s+much|lately|recently|these\s+days|right\s+now|for\s+(?:me|us)|please|pls)$",
+            r"\s+(?:so\s+much\s+lately|so\s+much|lately|recently|these\s+days|right\s+now|for\s+(?:me|us)|please|pls|or\s+something(?:\s+like\s+that)?|or\s+whatever|or\s+so)$",
             "",
             cleaned,
             flags=re.IGNORECASE,
@@ -1014,7 +1052,7 @@ class CognitiveEngine:
         cleaned = re.sub(r"\bgoogel\b", "google", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"\bamdd\b", "amd", cleaned, flags=re.IGNORECASE)
 
-        if "case" in text.lower() and "case" not in cleaned.lower() and cleaned.lower() not in ("it", "this", "that"):
+        if "case" in text.lower() and "case" not in cleaned.lower() and cleaned.lower() not in ("it", "this", "that", "data leak", "leak", "hack"):
             cleaned = f"{cleaned} case".strip()
 
         return cleaned or text.strip()
@@ -1037,14 +1075,21 @@ class CognitiveEngine:
             re.IGNORECASE,
         ))
 
-        is_pronoun_ref = (
+        has_new_entity = self._extract_entity_from_text(user_input) is not None
+        has_focus = bool(
+            self.conversation.active_session.current_focus
+            and self.conversation.active_session.current_focus.lower() not in ("i", "you", "user", "assistant", "nira")
+        )
+
+        is_contextual_followup = (
             not cleaned
             or cleaned.lower() in pronoun_phrases
             or has_pronoun_token
+            or (has_focus and not has_new_entity)
             or any(cleaned.lower().endswith(" " + p) for p in ("it", "this", "that", "the case"))
         )
 
-        if not is_pronoun_ref:
+        if not is_contextual_followup:
             entity = self._extract_entity_from_text(user_input)
             if entity:
                 self.conversation.set_focus(entity)
@@ -1110,6 +1155,8 @@ class CognitiveEngine:
                 return f"{antecedent} theft how stolen".strip()
             if any(w in lowered_input for w in ("in the news", "news", "lately", "trending")):
                 return f"{antecedent} in the news".strip()
+            if any(w in lowered_input for w in ("leak", "breach", "hack", "security")):
+                return f"{antecedent} data leak hack".strip()
             if cleaned and cleaned.lower() not in pronoun_phrases:
                 return f"{antecedent} {cleaned}".strip()
             return f"{antecedent} case details".strip()
@@ -1154,6 +1201,8 @@ class CognitiveEngine:
 
         # Factual, entity, news, current events, or real-world inquiries:
         info_markers = (
+            r"\b(?:data\s+leak|data\s+breach|leak|leaked|hack|hacked|breach|malware|ransomware|security\s+incident)\b",
+            r"\b(?:trade\s+secrets?|lawsuit|antitrust|investigation|subpoena|patent|copyright|stolen\s+code|code\s+theft)\b",
             r"\b(?:in\s+the\s+news|why\s+is\s+he|why\s+is\s+she|why\s+are\s+they|why\s+is|why\s+are|why\s+was|why\s+were)\b",
             r"\b(?:trending|famous|known\s+for|in\s+headlines)\b",
             r"\b(?:case\s+happening|case\s+of|happened\s+to|happening\s+with|news\s+on|news\s+about|latest\s+on|update\s+on)\b",
@@ -1167,11 +1216,12 @@ class CognitiveEngine:
             if re.search(pattern, lowered) or re.search(pattern, opened):
                 return True
 
-        # Check pronoun inquiry with active focus
+        # Check pronoun inquiry or topical clarification with active focus
         if self.conversation.active_session.current_focus:
             if re.search(r"\b(?:he|him|she|her|they|them|it|the\s+guy|the\s+person|the\s+company)\b", opened):
-                if any(w in opened for w in ("why", "what", "how", "who", "when", "where", "news", "case")):
-                    return True
+                return True
+            if any(w in opened for w in ("leak", "breach", "hack", "case", "lawsuit", "news", "lately", "stolen", "theft", "steal", "data")):
+                return True
 
         words = opened.split()
         if len(words) >= 3 and words[0] in ("what", "who", "when", "where", "why", "how"):
@@ -1428,6 +1478,8 @@ class CognitiveEngine:
             "- Use the conversation history to understand follow-ups, pronouns, jokes, references, and unfinished topics.\n"
             "- MULTI-TURN TOPIC CONTINUITY & PRONOUN RESOLUTION: Always connect follow-up questions to earlier turns in the conversation. When the user uses pronouns or references like 'he', 'she', 'they', 'it', 'the guy', 'the person', 'the company', 'the case', or asks 'why is he in the news so much lately', resolve the pronoun to the person, company, or subject discussed in the previous turns (e.g., if discussing NVIDIA or the Nvidia guy, 'he' refers to the Nvidia CEO Jensen Huang or the Nvidia employee in that case). NEVER ask the user to re-explain who they are talking about when the topic was already established earlier in the chat.\n"
             "- COLLOQUIAL AND INFORMAL LANGUAGE: Understand casual, informal phrasing with missing words or informal grammar (e.g. 'what is case happening with the nvidia guy' means 'what is the legal case or news happening with NVIDIA / Jensen Huang'). Never pedantically critique user grammar or dismiss queries by stating 'the term is not commonly recognized'. Answer the user's underlying question directly and helpfully.\n"
+            "- NEVER TELL THE USER TO SEARCH ELSEWHERE: Never tell the user 'it might be helpful to search for that term on a reliable news source, cybersecurity forum, or legal database'. You are Nira, their capable AI companion; provide direct, helpful information directly in chat.\n"
+            "- NEVER DEFLECT WITH KNOWLEDGE CUTOFFS: Never say 'as of my last update, I don't have specific details' or speculate on vague legal charges ('antitrust charges, intellectual property disputes...'). If discussing tech companies or famous cases, answer with concrete facts (e.g. the 2022 NVIDIA Lapsus$ data breach or the Valeo trade secrets lawsuit) concisely.\n"
         )
 
     @staticmethod
@@ -1439,4 +1491,16 @@ class CognitiveEngine:
         )
         if match:
             text = text[:match.start()]
+        text = re.sub(
+            r"\s*(?:if\s+you'?re\s+referring\s+to\s+[^.!?]*,?\s*)?it\s+might\s+be\s+helpful\s+to\s+search\s+for\s+that\s+term[^.!?]*[.!?]*\s*$",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        )
+        text = re.sub(
+            r"\s*they\s+could\s+have\s+more\s+detailed\s+information\s+about\s+the\s+incident[^.!?]*[.!?]*\s*$",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        )
         return text.strip()
