@@ -275,3 +275,56 @@ def test_understand_intent_normalizes_entity_typos(tmp_path) -> None:
     assert "nivida" not in intent.goal_title.lower()
 
 
+def test_multiturn_coreference_and_focus_continuity(tmp_path) -> None:
+    from learning.web.learner import WebLearner
+    from learning.web.verifier import VerifiedFact
+    from unittest.mock import MagicMock
+
+    engine = create_engine(tmp_path)
+
+    # 1. Test clean topic extraction on informal colloquial query
+    clean_t1 = engine._extract_clean_search_topic("what is case happening with the nvidia guy")
+    assert "nvidia guy" in clean_t1.lower()
+    assert "case" in clean_t1.lower()
+
+    # 2. Turn 1: user asks about the nvidia guy
+    engine.respond("what is case happening with the nvidia guy")
+    session = engine.conversation.active_session
+    assert session.current_focus is not None
+    assert "nvidia" in session.current_focus.lower()
+
+    # 3. Informational query check on conversational follow-up with pronoun
+    follow_up = "no like i want to know why he is in the news so much lately"
+    assert engine._is_informational_query(follow_up) is True
+
+    # 4. Contextual topic resolution resolves "he" to the active focus ("the nvidia guy")
+    resolved_topic = engine._resolve_contextual_topic(follow_up)
+    assert "nvidia" in resolved_topic.lower()
+    assert "news" in resolved_topic.lower()
+
+
+def test_zero_confidence_fallback_never_injected_into_web_knowledge(tmp_path) -> None:
+    from learning.web.learner import WebLearner
+    from learning.web.verifier import VerifiedFact
+    from unittest.mock import MagicMock
+
+    engine = create_engine(tmp_path)
+    mock_learner = MagicMock(spec=WebLearner)
+    # Simulate failed search returning 0-confidence fallback fact
+    mock_learner.learn.return_value = VerifiedFact(
+        topic="case happening with the nvidia guy",
+        summary="No verified information found for 'case happening with the nvidia guy'.",
+        confidence=0.0,
+        sources=[],
+    )
+    engine.web_learner = mock_learner
+
+    context = engine._build_context("what is case happening with the nvidia guy")
+    # Verify that the fallback phrase is NOT injected into web_knowledge
+    assert len(context.web_knowledge) == 0
+    prompt = context.build_prompt()
+    assert "No verified information found" not in prompt
+    assert "Verified Real-Time Web Knowledge" not in prompt
+
+
+

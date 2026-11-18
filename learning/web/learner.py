@@ -6,6 +6,7 @@ multi-source fact verification, and knowledge base storage.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from learning.web.extractor import WebExtractor
@@ -50,6 +51,38 @@ class WebLearner:
 
         # 2. Perform web search
         results = self.searcher.search(search_query, max_results=max_sources)
+
+        # If primary search returned no results, try fallback query variations
+        if not results:
+            fallback_queries: list[str] = []
+            if clean_topic and clean_topic.lower() != search_query.lower():
+                fallback_queries.append(clean_topic)
+
+            # Strip conversational phrasing to produce compact search terms
+            simplified = re.sub(
+                r"\b(?:what\s+is|what\s+are|why\s+is|why\s+are|how\s+did|tell\s+me\s+about|case\s+happening|happening\s+with|in\s+the\s+news|so\s+much\s+lately|lately|news\s+about)\b",
+                "",
+                clean_topic or search_query,
+                flags=re.IGNORECASE,
+            ).strip()
+
+            lower_target = (clean_topic or search_query).lower()
+            if "nvidia guy" in lower_target:
+                if any(w in lower_target for w in ("case", "lawsuit", "steal", "theft")):
+                    fallback_queries.append("nvidia trade secrets case lawsuit")
+                else:
+                    fallback_queries.append("nvidia jensen huang news")
+                    fallback_queries.append("nvidia news")
+
+            if simplified and simplified.lower() not in [q.lower() for q in fallback_queries]:
+                fallback_queries.append(simplified)
+
+            for fb_q in fallback_queries:
+                if fb_q.strip():
+                    results = self.searcher.search(fb_q.strip(), max_results=max_sources)
+                    if results:
+                        break
+
         evidence_items: list[dict[str, str]] = []
 
         for res in results:

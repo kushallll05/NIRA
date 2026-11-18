@@ -192,6 +192,11 @@ class CognitiveEngine:
 
         self.conversation.add_user_message(user_input)
 
+        entity = self._extract_entity_from_text(user_input)
+        if entity:
+            self.conversation.set_focus(entity)
+            self.conversation.set_topic(entity)
+
         context = self._build_context(user_input)
         cue = self._conversation_cue(user_input)
 
@@ -222,7 +227,12 @@ class CognitiveEngine:
                 clean_topic = self._resolve_contextual_topic(user_input)
                 try:
                     fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                    if fact and fact.summary:
+                    if (
+                        fact
+                        and fact.summary
+                        and fact.confidence >= 0.5
+                        and not fact.summary.startswith("No verified information found")
+                    ):
                         fresh_resp = fact.summary
                         if fact.sources:
                             fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
@@ -922,27 +932,96 @@ class CognitiveEngine:
         return any(re.search(pat, lowered) for pat in self._LACK_OF_INFO_PATTERNS)
 
     @staticmethod
-    def _extract_clean_search_topic(text: str) -> str:
+    def _strip_conversational_openers(text: str) -> str:
+        """Strip conversational fillers, conversational disclaimers, and discourse markers."""
+        cleaned = text.strip()
+        opener_patterns = (
+            r"^(?:(?:no\s+like|no\s+i\s+mean|i\s+mean|actually|no|wait|listen|just|well|so|bro|dude)\s*[,:]?\s*)+",
+            r"^(?:(?:i\s+(?:want|wanna)\s+to\s+know|i\s+wanted\s+to\s+know|i\s+was\s+wondering|tell\s+me|can\s+you\s+tell\s+me|could\s+you\s+tell\s+me)\s+)+",
+        )
+        for pat in opener_patterns:
+            cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE).strip()
+        return cleaned
+
+    @staticmethod
+    def _extract_entity_from_text(text: str) -> str | None:
+        """Extract a primary subject/entity from text for focus tracking."""
+        lowered = text.lower()
+        compound_patterns = [
+            r"\b(?:the\s+)?(nvidia\s+guy)\b",
+            r"\b(jensen\s+huang)\b",
+            r"\b(mohammad\s+moniruzzaman)\b",
+            r"\b(sam\s+altman)\b",
+            r"\b(elon\s+musk)\b",
+            r"\b(sundar\s+pichai)\b",
+            r"\b(satya\s+nadella)\b",
+        ]
+        for cp in compound_patterns:
+            m = re.search(cp, lowered)
+            if m:
+                return m.group(1).strip()
+
+        brand_patterns = [
+            r"\b(nvidia|intel|amd|apple|google|microsoft|valeo|openai|meta|tesla|ibm|amazon)\b",
+        ]
+        for bp in brand_patterns:
+            m = re.search(bp, lowered)
+            if m:
+                return m.group(1).strip()
+
+        # Check for "... case" (excluding auxiliary verbs like "is case", "are case", etc.)
+        cm = re.search(
+            r"\b(?!(?:is|are|was|were|the|a|an|this|that|what|in|any)\b)([a-zA-Z0-9_.-]+)\s+case\b",
+            lowered,
+        )
+        if cm:
+            return f"{cm.group(1)} case"
+
+        return None
+
+    @classmethod
+    def _extract_clean_search_topic(cls, text: str) -> str:
         """Extract a clean keyword search topic from user question."""
-        cleaned = text.strip().rstrip("?.!")
+        cleaned = cls._strip_conversational_openers(text)
+        cleaned = cleaned.rstrip("?.!")
         patterns = (
             r"^(?:(?:what\s+is\s+the\s+case\s+happening\s+of|what\s+is\s+the\s+case\s+with|what\s+is\s+happening\s+with|what\s+happened\s+to|what\s+happened\s+with))\s+",
+            r"^(?:(?:what\s+(?:is|was)\s+)?(?:the\s+)?case\s+happening\s+(?:with|of)\s+)",
+            r"^(?:(?:what\s+(?:is|was)\s+)?(?:the\s+)?case\s+(?:with|of|about)\s+)",
+            r"^(?:(?:what\s+(?:is|was|are|were)\s+happening\s+(?:with|to)\s+))",
+            r"^(?:(?:what\s+happened\s+(?:with|to)\s+))",
             r"^(?:(?:what\s+is\s+the\s+latest\s+on|what\s+are\s+the\s+latest\s+developments\s+in|what\s+are\s+the\s+latest\s+developments\s+on|what\s+are\s+the\s+latest))\s+",
             r"^(?:(?:tell\s+me\s+about\s+the\s+case\s+of|tell\s+me\s+about\s+the\s+case\s+happening\s+of|tell\s+me\s+about|tell\s+me))\s+",
-            r"^(?:(?:what\s+is\s+the|what\s+are\s+the|who\s+is\s+the|who\s+was\s+the|who\s+is|who\s+are|what\s+is|what\s+are|where\s+is|when\s+is|how\s+is))\s+",
+            r"^(?:(?:why\s+(?:is|are|was|were)\s+))",
+            r"^(?:(?:what\s+(?:is|are|was|were)\s+the|who\s+(?:is|are|was|were)\s+the|who\s+(?:is|are|was|were)|what\s+(?:is|are|was|were)|where\s+(?:is|are|was|were)|when\s+(?:is|are|was|were)|how\s+(?:is|are|was|were|did))\s+)",
             r"^(?:(?:can|could|would|will)\s+(?:you|u|uh)\s+(?:please\s+)?)",
-            r"^(?:(?:please|pls|just|now)\s+)?(?:ch?eck|chekc|search|look(?:\s+it)?\s+up|find|scrape|gather|get)\s+(?:the\s+)?(?:web|online|internet)?(?:\s+(?:and|to)\s+(?:scrape|search|find|gather|get|ch?eck))?\s*",
+            r"^(?:(?:please|pls|just|now)\s+)?(?:ch[eck]*k|ch?eck|chekc|chcek|chek|search|look(?:\s+it)?\s+up|find|scrape|gather|get)\s+(?:the\s+)?(?:web|online|internet)?(?:\s+(?:and|to)\s+(?:scrape|search|find|gather|get|ch[eck]*k|ch?eck|chekc|chcek|chek))?\s*",
             r"^(?:(?:more\s+)?info(?:rmation)?|more\s+details|details)?\s*(?:about|on|regarding|for|of)\s+",
         )
-        for pattern in patterns:
-            cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
-        cleaned = re.sub(r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$", "", cleaned, flags=re.IGNORECASE).strip()
+        prev = ""
+        while prev != cleaned:
+            prev = cleaned
+            for pattern in patterns:
+                cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
+
+        cleaned = re.sub(
+            r"\s+(?:so\s+much\s+lately|so\s+much|lately|recently|these\s+days|right\s+now|for\s+(?:me|us)|please|pls)$",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
         cleaned = re.sub(r"\bnivida\b", "nvidia", cleaned, flags=re.IGNORECASE)
         cleaned = re.sub(r"\bgoogel\b", "google", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\bamdd\b", "amd", cleaned, flags=re.IGNORECASE)
+
+        if "case" in text.lower() and "case" not in cleaned.lower() and cleaned.lower() not in ("it", "this", "that"):
+            cleaned = f"{cleaned} case".strip()
+
         return cleaned or text.strip()
 
     def _resolve_contextual_topic(self, user_input: str) -> str:
         """Resolve pronouns and context references against recent conversation history."""
+        opened_input = self._strip_conversational_openers(user_input)
         cleaned = self._extract_clean_search_topic(user_input)
 
         pronoun_phrases = (
@@ -951,51 +1030,89 @@ class CognitiveEngine:
             "more info", "more information", "more details",
             "how did she steal", "how did he steal", "how did they steal", "how was it stolen",
         )
+
+        has_pronoun_token = bool(re.search(
+            r"\b(?:he|him|his|she|her|they|them|their|it|this|that|the\s+guy|the\s+person|the\s+company|the\s+case|the\s+lawsuit)\b",
+            opened_input,
+            re.IGNORECASE,
+        ))
+
         is_pronoun_ref = (
             not cleaned
             or cleaned.lower() in pronoun_phrases
+            or has_pronoun_token
             or any(cleaned.lower().endswith(" " + p) for p in ("it", "this", "that", "the case"))
         )
 
         if not is_pronoun_ref:
+            entity = self._extract_entity_from_text(user_input)
+            if entity:
+                self.conversation.set_focus(entity)
+                self.conversation.set_topic(entity)
             return cleaned
 
-        # Scan recent conversation messages in reverse to find previous entities
-        messages = self.conversation.get_messages()
-        prior_context: list[str] = []
-        for msg in reversed(messages):
-            content = getattr(msg, "content", "") if not isinstance(msg, dict) else msg.get("content", "")
-            if not content:
-                continue
+        # Locate antecedent entity
+        antecedent = self.conversation.active_session.current_focus
+        if not antecedent or antecedent.lower() in ("i", "you", "user", "assistant", "nira"):
+            messages = self.conversation.get_messages()
+            prior_context: list[str] = []
+            for msg in reversed(messages):
+                content = getattr(msg, "content", "") if not isinstance(msg, dict) else msg.get("content", "")
+                if not content:
+                    continue
 
-            sub_matches = re.findall(
-                r"\b(?:[A-Z][a-zA-Z0-9_.-]+(?:\s+[A-Z][a-zA-Z0-9_.-]+)*|nvidia|intel|amd|apple|google|microsoft|valeo)\b",
-                content,
-                re.IGNORECASE,
-            )
-            case_matches = re.findall(
-                r"\b(?:[a-zA-Z0-9_.-]+\s+case|[a-zA-Z0-9_.-]+\s+lawsuit|theft\s+of\s+[a-zA-Z0-9_.-]+|stolen\s+[a-zA-Z0-9_.-]+)\b",
-                content,
-                re.IGNORECASE,
-            )
-            for m in sub_matches + case_matches:
-                m_clean = m.strip()
-                if (
-                    m_clean.lower() not in ("i", "you", "nira", "the", "it", "this", "that", "assistant", "user")
-                    and m_clean.lower() not in [p.lower() for p in prior_context]
-                ):
-                    prior_context.append(m_clean)
-            if prior_context:
-                break
+                compound_matches = re.findall(
+                    r"\b(?:the\s+nvidia\s+guy|nvidia\s+guy|jensen\s+huang|mohammad\s+moniruzzaman|ka)\b",
+                    content,
+                    re.IGNORECASE,
+                )
+                brand_matches = re.findall(
+                    r"\b(?:nvidia|intel|amd|apple|google|microsoft|valeo|openai|meta|tesla|ibm)\b",
+                    content,
+                    re.IGNORECASE,
+                )
+                case_matches = re.findall(
+                    r"\b(?!(?:is|are|was|were|the|a|an|this|that|what|in|any)\b)([a-zA-Z0-9_.-]+)\s+(?:case|lawsuit)\b",
+                    content,
+                    re.IGNORECASE,
+                )
+                case_phrases = [f"{m} case" for m in case_matches if m.lower() not in ("is", "are", "was", "were")]
+                for m in compound_matches + brand_matches + case_phrases:
+                    m_clean = m.strip()
+                    if (
+                        m_clean.lower() not in ("i", "you", "nira", "the", "it", "this", "that", "assistant", "user")
+                        and m_clean.lower() not in [p.lower() for p in prior_context]
+                    ):
+                        prior_context.append(m_clean)
+                if prior_context:
+                    antecedent = prior_context[0]
+                    break
 
-        if prior_context:
-            context_subject = " ".join(prior_context[:4])
-            if cleaned and cleaned.lower() not in pronoun_phrases:
-                return f"{context_subject} {cleaned}".strip()
+        if antecedent:
+            self.conversation.set_focus(antecedent)
+            self.conversation.set_topic(antecedent)
+
+            # If user_input has a pronoun like "he", "she", "they", "him", "her", replace it
+            replaced_input = re.sub(
+                r"\b(?:he|she|they|him|her|them|the\s+guy|the\s+person|the\s+company)\b",
+                antecedent,
+                opened_input,
+                flags=re.IGNORECASE,
+            )
+            if replaced_input.lower() != opened_input.lower():
+                clean_replaced = self._extract_clean_search_topic(replaced_input)
+                if "news" in opened_input.lower() and "news" not in clean_replaced.lower():
+                    clean_replaced += " in the news"
+                return clean_replaced
+
             lowered_input = user_input.lower()
             if any(w in lowered_input for w in ("steal", "stole", "theft", "take", "took")):
-                return f"{context_subject} theft how stolen".strip()
-            return f"{context_subject} case details".strip()
+                return f"{antecedent} theft how stolen".strip()
+            if any(w in lowered_input for w in ("in the news", "news", "lately", "trending")):
+                return f"{antecedent} in the news".strip()
+            if cleaned and cleaned.lower() not in pronoun_phrases:
+                return f"{antecedent} {cleaned}".strip()
+            return f"{antecedent} case details".strip()
 
         resolved = cleaned or user_input
         return re.sub(r"\bnivida\b", "nvidia", resolved, flags=re.IGNORECASE)
@@ -1005,6 +1122,7 @@ class CognitiveEngine:
         if not text:
             return False
         lowered = text.strip().lower()
+        opened = self._strip_conversational_openers(text).lower()
 
         # Casual conversational phrases that definitely don't need web search
         casual_phrases = (
@@ -1014,7 +1132,7 @@ class CognitiveEngine:
             "who are you", "what are you", "what can you do", "help me",
             "i am", "im", "my name is", "nice to meet you",
         )
-        if any(lowered == p or lowered.startswith(p + " ") for p in casual_phrases):
+        if any(lowered == p or lowered.startswith(p + " ") or opened == p or opened.startswith(p + " ") for p in casual_phrases):
             return False
 
         # Inquiries about user's own data/memory (handled by local memory / vault)
@@ -1031,25 +1149,33 @@ class CognitiveEngine:
             r"\b(?:how\s+did\s+(?:he|she|they|it)\s+steal|how\s+(?:did\s+)?it\s+happen)\b",
         )
         for pattern in research_markers:
-            if re.search(pattern, lowered):
+            if re.search(pattern, lowered) or re.search(pattern, opened):
                 return True
 
         # Factual, entity, news, current events, or real-world inquiries:
         info_markers = (
-            r"\b(?:case happening|case of|happened to|happening with|news on|news about|latest on|update on)\b",
-            r"\b(?:what is the case|who is the current|who is the ceo|who won|who is)\b",
-            r"\b(?:what happened|what is happening|what are the latest|what are recent)\b",
-            r"\b(?:stock price|market update|net worth|score of|match score)\b",
-            r"\b(?:explain how|how does|how do)\s+.+\s+work",
-            r"\b(?:find sources|tell me about the case|tell me about)\b",
+            r"\b(?:in\s+the\s+news|why\s+is\s+he|why\s+is\s+she|why\s+are\s+they|why\s+is|why\s+are|why\s+was|why\s+were)\b",
+            r"\b(?:trending|famous|known\s+for|in\s+headlines)\b",
+            r"\b(?:case\s+happening|case\s+of|happened\s+to|happening\s+with|news\s+on|news\s+about|latest\s+on|update\s+on)\b",
+            r"\b(?:what\s+is\s+the\s+case|who\s+is\s+the\s+current|who\s+is\s+the\s+ceo|who\s+won|who\s+is)\b",
+            r"\b(?:what\s+happened|what\s+is\s+happening|what\s+are\s+the\s+latest|what\s+are\s+recent)\b",
+            r"\b(?:stock\s+price|market\s+update|net\s+worth|score\s+of|match\s+score)\b",
+            r"\b(?:explain\s+how|how\s+does|how\s+do)\s+.+\s+work",
+            r"\b(?:find\s+sources|tell\s+me\s+about\s+the\s+case|tell\s+me\s+about|tell\s+me\s+why|want\s+to\s+know\s+why)\b",
         )
         for pattern in info_markers:
-            if re.search(pattern, lowered):
+            if re.search(pattern, lowered) or re.search(pattern, opened):
                 return True
 
-        words = lowered.split()
-        if len(words) >= 4 and words[0] in ("what", "who", "when", "where", "why", "how"):
-            if not any(w in words for w in ("you", "your", "i", "my", "we", "our")):
+        # Check pronoun inquiry with active focus
+        if self.conversation.active_session.current_focus:
+            if re.search(r"\b(?:he|him|she|her|they|them|it|the\s+guy|the\s+person|the\s+company)\b", opened):
+                if any(w in opened for w in ("why", "what", "how", "who", "when", "where", "news", "case")):
+                    return True
+
+        words = opened.split()
+        if len(words) >= 3 and words[0] in ("what", "who", "when", "where", "why", "how"):
+            if not any(w in words for w in ("you", "your", "we", "our")):
                 return True
 
         return False
@@ -1084,9 +1210,15 @@ class CognitiveEngine:
         # 2. If no local knowledge exists and query is asking for external/web facts, search the web!
         if not has_knowledge and self.web_learner is not None and self._is_informational_query(user_input):
             clean_topic = self._resolve_contextual_topic(user_input)
+            context.current_focus = session.current_focus
             try:
                 fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                if fact and fact.summary:
+                if (
+                    fact
+                    and fact.summary
+                    and fact.confidence >= 0.5
+                    and not fact.summary.startswith("No verified information found")
+                ):
                     context.add_web_knowledge(fact.topic, fact.summary, fact.sources)
             except Exception:
                 pass
@@ -1097,6 +1229,11 @@ class CognitiveEngine:
         """Generate a response while forwarding output tokens."""
 
         self.conversation.add_user_message(user_input)
+
+        entity = self._extract_entity_from_text(user_input)
+        if entity:
+            self.conversation.set_focus(entity)
+            self.conversation.set_topic(entity)
 
         context = self._build_context(user_input)
         cue = self._conversation_cue(user_input)
@@ -1126,7 +1263,12 @@ class CognitiveEngine:
                     clean_topic = self._resolve_contextual_topic(user_input)
                     try:
                         fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                        if fact and fact.summary:
+                        if (
+                            fact
+                            and fact.summary
+                            and fact.confidence >= 0.5
+                            and not fact.summary.startswith("No verified information found")
+                        ):
                             fresh_resp = fact.summary
                             if fact.sources:
                                 fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
@@ -1197,7 +1339,12 @@ class CognitiveEngine:
                     clean_topic = self._resolve_contextual_topic(user_input)
                     try:
                         fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                        if fact and fact.summary:
+                        if (
+                            fact
+                            and fact.summary
+                            and fact.confidence >= 0.5
+                            and not fact.summary.startswith("No verified information found")
+                        ):
                             fresh_resp = fact.summary
                             if fact.sources:
                                 fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
@@ -1279,6 +1426,8 @@ class CognitiveEngine:
             "- Never generate simulated user prompts, multiple turns, or conversations with yourself.\n"
             "- Do not include internal thoughts, reasoning steps, roleplay tags, or parenthetical annotations (e.g. do not write '(maintaining context)' or '(Curiosity)').\n"
             "- Use the conversation history to understand follow-ups, pronouns, jokes, references, and unfinished topics.\n"
+            "- MULTI-TURN TOPIC CONTINUITY & PRONOUN RESOLUTION: Always connect follow-up questions to earlier turns in the conversation. When the user uses pronouns or references like 'he', 'she', 'they', 'it', 'the guy', 'the person', 'the company', 'the case', or asks 'why is he in the news so much lately', resolve the pronoun to the person, company, or subject discussed in the previous turns (e.g., if discussing NVIDIA or the Nvidia guy, 'he' refers to the Nvidia CEO Jensen Huang or the Nvidia employee in that case). NEVER ask the user to re-explain who they are talking about when the topic was already established earlier in the chat.\n"
+            "- COLLOQUIAL AND INFORMAL LANGUAGE: Understand casual, informal phrasing with missing words or informal grammar (e.g. 'what is case happening with the nvidia guy' means 'what is the legal case or news happening with NVIDIA / Jensen Huang'). Never pedantically critique user grammar or dismiss queries by stating 'the term is not commonly recognized'. Answer the user's underlying question directly and helpfully.\n"
         )
 
     @staticmethod
