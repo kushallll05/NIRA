@@ -208,3 +208,69 @@ def test_scenario_10_all_web_tools_registered():
     ]
     for tool_name in expected_tools:
         assert core.tool_registry.has(tool_name) is True, f"Tool '{tool_name}' missing from registry"
+
+
+# --- Regression & Live Fix Tests ---
+def test_direct_url_planning_and_resolution():
+    core = NiraCore(model=MockTestModel())
+    prompt = "Open this URL, read the page, and summarise its main claims: https://www.python.org/downloads/"
+    
+    intent = core.cognitive_engine.understand_intent(prompt)
+    assert intent.requires_action is True
+    
+    from autonomy.goals import Goal
+    goal = Goal(title=intent.goal_title, description=prompt)
+    plan = core.planner.create_plan(goal)
+    
+    assert len(plan.steps) == 1
+    assert "https://www.python.org/downloads/" in plan.steps[0].description
+    
+    resolution = core.action_resolver.resolve(plan.steps[0])
+    assert resolution.success is True
+    assert resolution.action.tool_name == "web.open_url"
+    assert resolution.action.arguments["url"] == "https://www.python.org/downloads/"
+
+
+def test_legacy_step_read_page_does_not_search_page():
+    core = NiraCore(model=MockTestModel())
+    from autonomy.planning import PlanStep
+    
+    step1 = PlanStep(description="Read the page")
+    res1 = core.action_resolver.resolve(step1)
+    assert res1.success is True
+    assert res1.action.tool_name == "browser.read_page"
+    assert res1.action.arguments.get("query") != "page"
+
+    step2 = PlanStep(description="Summarise main claims")
+    res2 = core.action_resolver.resolve(step2)
+    assert res2.success is True
+
+
+def test_research_prompt_planning_does_not_break_into_random_steps():
+    core = NiraCore(model=MockTestModel())
+    from autonomy.goals import Goal
+    
+    prompts = [
+        "Find three reliable sources explaining how quantum computers work.",
+        "What are the latest AI developments from the past 14 days?",
+        "What's happening with NVIDIA today? Search recent reports and explain what is confirmed.",
+    ]
+    for prompt in prompts:
+        intent = core.cognitive_engine.understand_intent(prompt)
+        assert intent.requires_action is True
+        goal = Goal(title=intent.goal_title, description=prompt)
+        plan = core.planner.create_plan(goal)
+        assert len(plan.steps) == 1
+        resolution = core.action_resolver.resolve(plan.steps[0])
+        assert resolution.success is True
+        assert resolution.action.tool_name == "web.research"
+
+
+def test_query_distillation():
+    from web.search_engine import WebSearchEngine
+    q = "What's happening with NVIDIA today? Search recent reports and explain what is confirmed."
+    distilled = WebSearchEngine.distill_search_queries(q)
+    assert len(distilled) >= 1
+    assert any("nvidia" in d.lower() for d in distilled)
+    assert not any("search recent reports" in d.lower() for d in distilled)
+

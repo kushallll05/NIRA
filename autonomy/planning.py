@@ -101,6 +101,17 @@ class PlanningEngine:
         if not goal.title.strip():
             raise ValueError("Goal title cannot be empty.")
 
+        url_target = self._extract_direct_url_goal(goal.title)
+        if not url_target and goal.description:
+            url_target = self._extract_direct_url_goal(goal.description)
+        if url_target:
+            plan = Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Read and extract content from {url_target}")],
+            )
+            goal.active_plan = plan
+            return plan
+
         yt_query = self._extract_youtube_search_query(goal.title)
         if not yt_query and goal.description:
             yt_query = self._extract_youtube_search_query(goal.description)
@@ -208,6 +219,15 @@ class PlanningEngine:
         )
 
     def _parse_plan(self, goal: Goal, response: str) -> Plan:
+        url_target = self._extract_direct_url_goal(goal.title)
+        if not url_target and goal.description:
+            url_target = self._extract_direct_url_goal(goal.description)
+        if url_target:
+            return Plan(
+                goal_id=goal.goal_id,
+                steps=[PlanStep(description=f"Read and extract content from {url_target}")],
+            )
+
         yt_query = self._extract_youtube_search_query(goal.title)
         if not yt_query and goal.description:
             yt_query = self._extract_youtube_search_query(goal.description)
@@ -456,6 +476,15 @@ class PlanningEngine:
             return clean_search_query(raw) or raw
 
     @staticmethod
+    def _extract_direct_url_goal(text: str) -> str | None:
+        if not text:
+            return None
+        match = re.search(r"https?://[^\s<>'\"]+", text)
+        if match:
+            return match.group(0).rstrip(".,;)\"'>")
+        return None
+
+    @staticmethod
     def _clean_research_topic(raw: str) -> str:
         cleaned = raw.strip().strip("'\"")
         cleaned = re.sub(r"[\.!?]+$", "", cleaned).strip()
@@ -473,9 +502,20 @@ class PlanningEngine:
             r"\bamdd\b": "amd",
             r"\byotube\b": "youtube",
             r"\byoutub\b": "youtube",
+            r"\bchs\b": "the",
+            r"\bths\b": "the",
+            r"\blatly\b": "lately",
+            r"\bchcek\b": "check",
         }
         for pat, repl in entity_typos.items():
             cleaned = re.sub(pat, repl, cleaned, flags=re.IGNORECASE)
+        # Strip trailing search/verification directives if attached to query
+        cleaned = re.sub(
+            r"\s*[\.\?!;]?\s*(?:search\s+recent\s+reports|explain\s+what\s+is\s+confirmed|and\s+explain\s+what\s+is\s+confirmed).*$",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
         return cleaned
 
     @staticmethod
@@ -544,6 +584,35 @@ class PlanningEngine:
         if p_web and "youtube" not in raw_text.lower():
             raw = p_web.group(1).strip().strip("'\"")
             return PlanningEngine._clean_research_topic(raw)
+
+        # 7. What's happening with / what happened to / case happening of
+        p_happening = re.match(
+            r"^(?:(?:sari|seri|sarle|accha|ok|okay|hey|hi|hello|bro|dude|please|pls|just|now|can\s+(?:you|u|uh))\s+)*(?:what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:case\s+)?(?:happening\s+(?:of|with)|happening)?|what\s+happened\s+(?:to|with)|what\s+ths\s+case|what\s+is\s+case|what\s+the\s+case)\s+(.+?)(?:\?|$)",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p_happening:
+            raw = p_happening.group(1).strip().strip("'\"")
+            return PlanningEngine._clean_research_topic(raw)
+
+        # 8. Web explore/visit news clauses
+        p_explore = re.match(
+            r"^(?:(?:please|now|just)\s+)*(?:explore|visit)\s+(?:the\s+)?(.+?)(?:\s+section|\s+page|\s+portal)?\s+(?:on|in|from|at)\s+(?:the\s+)?(?:website\s+(?:of\s+)?)?(.+?)(?:\s+for\s+.*)?$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p_explore:
+            sec = p_explore.group(1).strip()
+            return PlanningEngine._clean_research_topic(sec)
+
+        p_news_sites = re.match(
+            r"^(?:visit\s+(?:the\s+)?latest\s+(.+?)\s+news\s+(?:from|on|in)\s+top\s+tech\s+websites.*)$",
+            raw_text,
+            flags=re.IGNORECASE,
+        )
+        if p_news_sites:
+            sec = p_news_sites.group(1).strip()
+            return PlanningEngine._clean_research_topic(f"latest {sec} news")
 
         return None
 

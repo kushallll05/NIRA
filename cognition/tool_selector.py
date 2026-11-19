@@ -144,6 +144,27 @@ class ToolSelector:
             "amazon": "https://www.amazon.com/",
         }
 
+        # 0. Direct Web URL retrieval and extraction: e.g. "Read and extract content from https://www.python.org/downloads/"
+        url_match = re.search(r"https?://[^\s<>'\"]+", text)
+        if url_match:
+            raw_url = url_match.group(0).rstrip(".,;)\"'>")
+            if self.registry.has("web.open_url"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="web.open_url",
+                    arguments={"url": raw_url},
+                )
+            tool_name = (
+                "browser.open"
+                if self.registry.has("browser.open")
+                else "browser.navigate"
+            )
+            return self._build_action(
+                instruction=instruction,
+                tool_name=tool_name,
+                arguments={"url": raw_url},
+            )
+
         # 1. Direct bare domain or URL: e.g. "youtube.com", "instagram.com", "www.instagram.com"
         domain_match = re.match(
             r"^(?:https?://)?(?:www\.)?([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)(?:/\S*)?$",
@@ -314,6 +335,70 @@ class ToolSelector:
                     arguments={"query": f"{target_entity} official website"},
                 )
 
+        # Freeform web explore/visit clauses:
+        explore_match = re.match(
+            r"^(?:(?:please|now|just)\s+)*(?:explore|visit|read|check|browse)\s+(?:the\s+)?(.+?)(?:\s+for\s+.*)?$",
+            lowered,
+        )
+        if explore_match:
+            explore_target = explore_match.group(1).strip()
+            clean_query = re.sub(r",\s*as\s+they.*$", "", explore_target, flags=re.IGNORECASE)
+            clean_query = re.sub(r",\s*a\s+leading.*$", "", clean_query, flags=re.IGNORECASE)
+            clean_query = re.sub(r"\s+for\s+(?:insights|more\s+information|details|updates).*$", "", clean_query, flags=re.IGNORECASE).strip()
+
+            if clean_query in ("page", "the page", "webpage", "site", "url", "article", "screen", "main claims", "claims"):
+                if self.registry.has("browser.read_page"):
+                    return self._build_action(
+                        instruction=instruction,
+                        tool_name="browser.read_page",
+                        arguments={},
+                    )
+                if self.registry.has("web.open_url"):
+                    return self._build_action(
+                        instruction=instruction,
+                        tool_name="web.open_url",
+                        arguments={"url": ""},
+                    )
+
+            tool_name = "web.research" if self.registry.has("web.research") else "learning.web_research"
+            if self.registry.has(tool_name) and any(k in clean_query for k in ("latest", "news", "sources", "developments", "quantum", "computing", "ai", "nvidia", "report", "confirmed")):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments={"topic": clean_query},
+                )
+            if self.registry.has("web.search"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="web.search",
+                    arguments={"query": clean_query},
+                )
+            if self.registry.has("browser.search"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="browser.search",
+                    arguments={"query": clean_query},
+                )
+
+        # Summary steps: e.g. "Summarise main claims"
+        summary_match = re.match(
+            r"^(?:(?:please|now|just)\s+)*(?:summarise|summarize|extract\s+claims|extract\s+points|explain\s+findings)(?:\s+(?:the\s+)?(?:main\s+)?(?:claims|points|findings|content|summary|details))?$",
+            lowered,
+        )
+        if summary_match:
+            if self.registry.has("browser.read_page"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="browser.read_page",
+                    arguments={},
+                )
+            if self.registry.has("web.extract_content"):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name="web.extract_content",
+                    arguments={"html_content": ""},
+                )
+
         # YouTube Search
         yt_synonyms = r"(?:youtube|yotube|youtub|yt|you\s+tube)"
         youtube_search_patterns = (
@@ -424,6 +509,12 @@ class ToolSelector:
                 raw_query = match.group(1).strip().strip("'\"")
                 query = clean_search_query(raw_query) or raw_query
                 if query and query.lower() not in ("for me", "for us", "me", "us", "please", "pls"):
+                    if self.registry.has("web.search"):
+                        return self._build_action(
+                            instruction=instruction,
+                            tool_name="web.search",
+                            arguments={"query": query},
+                        )
                     if self.registry.has("browser.search"):
                         return self._build_action(
                             instruction=instruction,

@@ -65,11 +65,14 @@ class Context:
             )
 
             for item in self.web_knowledge:
-                summary = str(item.get("summary", "")).strip()
-                sources = item.get("sources", [])
-                src_str = ", ".join(sources[:3]) if sources else "Web"
-                if summary:
-                    sections.append(f"- {summary} (Sources: {src_str})")
+                if isinstance(item, dict):
+                    summary = str(item.get("summary", "")).strip()
+                    sources = item.get("sources", [])
+                    src_str = ", ".join(sources[:3]) if sources else "Web"
+                    if summary:
+                        sections.append(f"- {summary} (Sources: {src_str})")
+                elif isinstance(item, str) and item.strip():
+                    sections.append(f"- {item.strip()}")
 
         if self.messages:
             recent_messages = self.messages[-self.MAX_RECENT_MESSAGES:]

@@ -731,6 +731,19 @@ class CognitiveEngine:
             text_words = text.split(maxsplit=1)
             text = canonical + (" " + text_words[1] if len(text_words) > 1 else "")
 
+        # Normalize common query typos
+        query_typos = {
+            r"\bwhats\b": "what is",
+            r"\bupdstes\b": "updates",
+            r"\bupadtes\b": "updates",
+            r"\bpf\b": "of",
+            r"\bnivida\b": "nvidia",
+            r"\bths\b": "the",
+            r"\blatly\b": "lately",
+        }
+        for pat, repl in query_typos.items():
+            lowered = re.sub(pat, repl, lowered, flags=re.IGNORECASE)
+
         # Platform-first search pattern: e.g. "in youtube search animal", "on youtube find python", "youtube search animal"
         prep_search_match = re.match(
             r"^(?:in|on|at|from)\s+(?:the\s+)?([a-zA-Z0-9_.-]+)\s+(search\s+for|search|find|play|watch|look\s+up|look\s+for)\s+(.+)$",
@@ -795,6 +808,19 @@ class CognitiveEngine:
                 extracted_target=query,
             )
 
+        # Direct Web URL retrieval: e.g. "Open this URL, read the page, and summarise its main claims: https://www.python.org/downloads/"
+        url_match = re.search(r"https?://[^\s<>'\"]+", text)
+        if url_match and any(w in lowered for w in ("open", "read", "summarise", "summarize", "claims", "extract", "check", "inspect", "what")):
+            target_url = url_match.group(0).rstrip(".,;)\"'>")
+            return Intent(
+                name="action_request",
+                confidence=0.92,
+                requires_action=True,
+                action_type="browse",
+                goal_title=f"Read and extract content from {target_url}",
+                extracted_target=target_url,
+            )
+
         # Real-time / latest news & developments inquiry:
         # e.g. "what are the latest ai developments from the past 14 days?", "tell me about the latest AI news"
         latest_match = re.match(
@@ -818,6 +844,26 @@ class CognitiveEngine:
                 action_type="search",
                 goal_title=f"Research {full_topic}",
                 extracted_target=full_topic,
+            )
+
+        # Inquiries about current happenings, cases, or explicit requests to search/verify:
+        # e.g. "What's happening with NVIDIA today? Search recent reports and explain what is confirmed."
+        # e.g. "what is the case happening of the nvidia guy"
+        happening_match = re.match(
+            r"^(?:(?:what(?:'s|\s+is|\s+are)\s+(?:the\s+)?(?:case\s+)?(?:happening\s+(?:of|with)|happening)?)|(?:what\s+happened\s+(?:to|with))|(?:what\s+ths\s+case)|(?:what\s+is\s+case)|(?:what\s+the\s+case))\s+(.+?)(?:\?|$)",
+            lowered,
+        )
+        if happening_match or any(w in lowered for w in ("search recent reports", "what is confirmed", "case happening", "in the news so much")):
+            raw_target = happening_match.group(1).strip() if happening_match else lowered
+            raw_target = re.sub(r"[\.\?!;]?\s*(?:search\s+recent\s+reports|explain\s+what\s+is\s+confirmed|and\s+explain\s+what\s+is\s+confirmed).*$", "", raw_target, flags=re.IGNORECASE).strip()
+            topic = re.sub(r"\bnivida\b", "nvidia", raw_target, flags=re.IGNORECASE)
+            return Intent(
+                name="action_request",
+                confidence=0.89,
+                requires_action=True,
+                action_type="search",
+                goal_title=f"Research {topic}",
+                extracted_target=topic,
             )
 
         matched_verb = ""
@@ -1315,8 +1361,16 @@ class CognitiveEngine:
                         and not fact.summary.startswith("No verified information found")
                     ):
                         context.add_web_knowledge(fact.topic, fact.summary, fact.sources)
+                        has_knowledge = True
                 except Exception:
                     pass
+
+            if not has_knowledge and needs_research:
+                context.add_web_knowledge(
+                    topic="Search Notice",
+                    summary="[LIVE WEB SEARCH NOTICE: Live web search was requested for current/time-sensitive information, but no live online search results could be retrieved. Explain clearly that live internet search is unavailable/unconfigured, and state that any details provided are from offline training data and NOT verified against current reports. NEVER present training data as today's confirmed news.]",
+                    sources=["Offline Training Data"],
+                )
 
         return context
 

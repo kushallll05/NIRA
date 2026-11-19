@@ -110,11 +110,32 @@ from web.search_engine import WebSearchEngine
 
 from threading import Condition
 class NiraCore:
+    @staticmethod
+    def _load_dotenv_if_present() -> None:
+        """Load variables from .env into os.environ if not already set."""
+        env_paths = [Path(".env"), Path(__file__).resolve().parent.parent / ".env"]
+        for p in env_paths:
+            if p.is_file():
+                try:
+                    for line in p.read_text(encoding="utf-8").splitlines():
+                        line = line.strip()
+                        if not line or line.startswith("#") or "=" not in line:
+                            continue
+                        k, v = line.split("=", 1)
+                        k = k.strip()
+                        v = v.strip().strip("'\"")
+                        if k and k not in os.environ:
+                            os.environ[k] = v
+                except Exception:
+                    pass
+                break
+
     def __init__(
         self,
         model: LanguageModel | None = None,
         memory_store: MemoryStore | None = None,
     ) -> None:
+        self._load_dotenv_if_present()
         self.identity = NiraIdentity()
         self.events = EventBus()
         self.vault = SecureVault(events=self.events)
@@ -602,6 +623,25 @@ class NiraCore:
                     response += "\n\nSources:\n" + "\n".join(cite_lines)
                 elif sources:
                     response += "\n\nSources:\n" + "\n".join(f"- {s}" for s in sources[:5])
+            elif isinstance(result_data, dict) and "text" in result_data and "url" in result_data:
+                # Direct URL reading response: generate grounded summary of the extracted page text!
+                url = result_data.get("url", "")
+                title = result_data.get("title", "") or url
+                raw_text = result_data.get("text", "")
+                summary = ""
+                if getattr(self, "web_research_engine", None) and hasattr(self.web_research_engine, "summarizer"):
+                    from web.models import ExtractedArticle
+                    art = ExtractedArticle(url=url, title=title, text=raw_text)
+                    try:
+                        summary = self.web_research_engine.summarizer.summarize(
+                            query=user_input,
+                            articles=[art],
+                        )
+                    except Exception:
+                        summary = ""
+                if not summary:
+                    summary = raw_text[:800] + "..." if len(raw_text) > 800 else raw_text
+                response = f"I opened and read **{title}** ({url}):\n\n{summary}\n\nSources:\n[1] {title} — {url}"
             elif isinstance(result_data, dict) and "result" in result_data and isinstance(result_data["result"], str):
                 response = result_data["result"]
             elif result.get("result_message"):
@@ -610,11 +650,17 @@ class NiraCore:
                 response = f"Done. '{goal.title}' completed successfully."
 
         else:
-            response = f"I couldn't complete '{goal.title}'."
-
-            failed_step = result.get("failed_step")
-            if failed_step:
-                response += f" The failed step was: {failed_step}"
+            failed_step = result.get("failed_step", "")
+            if "research" in (goal.title or "").lower() or "search" in (goal.title or "").lower():
+                response = (
+                    f"I couldn't complete '{goal.title}'. Live online research could not retrieve reliable sources. "
+                    "Please check your internet connection or configure search API keys (such as BRAVE_API_KEY or TAVILY_API_KEY in .env) "
+                    "for reliable online search."
+                )
+            else:
+                response = f"I couldn't complete '{goal.title}'."
+                if failed_step:
+                    response += f" The failed step was: {failed_step}"
 
         self.conversation.add_user_message(user_input)
         self.conversation.add_assistant_message(response)

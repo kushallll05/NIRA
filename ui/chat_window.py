@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QTextEdit,
+    QTextBrowser,
     QLineEdit,
     QPushButton,
     QLabel,
@@ -298,12 +299,12 @@ class NiraChatWindow(QWidget):
         container_layout.addWidget(self.approval_panel)
 
         # Conversation display
-        self.chat_display = QTextEdit()
+        self.chat_display = QTextBrowser()
         self.chat_display.setReadOnly(True)
-        self.chat_display.setAcceptRichText(True)
+        self.chat_display.setOpenExternalLinks(True)
         self.chat_display.setStyleSheet(
             f"""
-            QTextEdit {{
+            QTextBrowser, QTextEdit {{
                 background-color: {self.BG};
                 color: {self.PAPER};
                 font-family: Consolas;
@@ -473,8 +474,10 @@ class NiraChatWindow(QWidget):
         if events is not None:
             self._user_msg_handler = self._handle_event_user_message
             self._asst_msg_handler = self._handle_event_assistant_message
+            self._step_started_handler = self._handle_step_started
             events.subscribe("conversation.user_message", self._user_msg_handler)
             events.subscribe("conversation.assistant_message", self._asst_msg_handler)
+            events.subscribe("autonomy.step_started", self._step_started_handler)
 
     def _unsubscribe_events(self):
         events = getattr(getattr(self.bridge, "core", None), "events", None)
@@ -483,6 +486,17 @@ class NiraChatWindow(QWidget):
                 events.unsubscribe("conversation.user_message", self._user_msg_handler)
             if hasattr(self, "_asst_msg_handler"):
                 events.unsubscribe("conversation.assistant_message", self._asst_msg_handler)
+            if hasattr(self, "_step_started_handler"):
+                events.unsubscribe("autonomy.step_started", self._step_started_handler)
+
+    def _handle_step_started(self, event):
+        desc = str(event.data.get("description", "")).lower()
+        if any(w in desc for w in ("research", "search", "google", "duckduckgo")):
+            self.set_progress("SEARCHING")
+        elif any(w in desc for w in ("read", "open url", "extract", "download")):
+            self.set_progress("READING")
+        elif "summar" in desc:
+            self.set_progress("PREPARING")
 
     def _handle_event_user_message(self, event):
         if hasattr(event, "event_id"):
@@ -516,10 +530,22 @@ class NiraChatWindow(QWidget):
         if msg_key in self._rendered_messages:
             return
         self._rendered_messages.add(msg_key)
-        self.chat_display.append(
-            f'<p style="color:{self.PAPER};">'
-            f'<b>NIRA /</b> {escape(content)}</p>'
-        )
+        if "http://" in content or "https://" in content:
+            escaped = escape(content).replace("\n", "<br/>")
+            linked = re.sub(
+                r"(https?://[^\s<>\"'\)]+)",
+                r'<a href="\1" style="color:#C6FF00; text-decoration:underline;">\1</a>',
+                escaped,
+            )
+            self.chat_display.append(
+                f'<p style="color:{self.PAPER};">'
+                f'<b>NIRA /</b> {linked}</p>'
+            )
+        else:
+            self.chat_display.append(
+                f'<p style="color:{self.PAPER};">'
+                f'<b>NIRA /</b> {escape(content)}</p>'
+            )
         self.scroll_to_bottom()
 
     
@@ -776,7 +802,16 @@ class NiraChatWindow(QWidget):
             if response:
                 cursor = self.chat_display.textCursor()
                 cursor.movePosition(cursor.MoveOperation.End)
-                cursor.insertText(response)
+                if "http://" in response or "https://" in response:
+                    escaped = escape(response).replace("\n", "<br/>")
+                    linked = re.sub(
+                        r"(https?://[^\s<>\"'\)]+)",
+                        r'<a href="\1" style="color:#C6FF00; text-decoration:underline;">\1</a>',
+                        escaped,
+                    )
+                    cursor.insertHtml(linked)
+                else:
+                    cursor.insertText(response)
                 self.chat_display.setTextCursor(cursor)
                 self.chat_display.ensureCursorVisible()
             else:
@@ -874,6 +909,9 @@ class NiraChatWindow(QWidget):
 
         labels = {
             "THINKING": "ANALYZING INPUT",
+            "SEARCHING": "SEARCHING THE WEB",
+            "READING": "READING SOURCES",
+            "PREPARING": "PREPARING ANSWER",
             "GENERATING": "GENERATING RESPONSE",
             "COMPLETE": "TASK COMPLETE",
         }

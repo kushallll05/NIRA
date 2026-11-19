@@ -78,6 +78,29 @@ class WebResearchEngine:
         clean_query = query.strip()
         effective_topic = (topic or clean_query).strip()
 
+        # Direct URL research: if query contains a URL, fetch and extract it directly
+        url_match = re.search(r"https?://[^\s<>'\"]+", clean_query)
+        if url_match:
+            direct_url = url_match.group(0)
+            page = self.page_fetcher.fetch(direct_url)
+            if (not page.is_success or len(page.html_content) < 200) and self.browser_fallback:
+                if self.browser_fallback.is_available():
+                    page = self.browser_fallback.fetch(direct_url)
+            if page.is_success:
+                art = self.content_extractor.extract(page, url=direct_url)
+                citation_mgr = CitationManager()
+                citation_mgr.add_article(art)
+                summary_text = self.summarizer.summarize(query=clean_query, articles=[art])
+                return ResearchReport(
+                    query=clean_query,
+                    topic=art.title or direct_url,
+                    summary=summary_text,
+                    articles=[art],
+                    citations=citation_mgr.list_citations(),
+                    sources=[direct_url],
+                    confidence=0.9,
+                )
+
         # 1. Search for candidate items
         search_results = self.search_engine.search(
             query=clean_query,
