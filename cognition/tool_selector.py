@@ -249,10 +249,11 @@ class ToolSelector:
             raw_topic = research_match.group(1).strip().strip("'\"")
             clean_topic = re.sub(r"[\.!?]+$", "", raw_topic).strip()
             clean_topic = re.sub(r"\bnivida\b", "nvidia", clean_topic, flags=re.IGNORECASE)
-            if self.registry.has("learning.web_research"):
+            tool_name = "web.research" if self.registry.has("web.research") else "learning.web_research"
+            if self.registry.has(tool_name):
                 return self._build_action(
                     instruction=instruction,
-                    tool_name="learning.web_research",
+                    tool_name=tool_name,
                     arguments={"topic": clean_topic},
                 )
             if self.registry.has("browser.search"):

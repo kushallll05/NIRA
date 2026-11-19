@@ -104,11 +104,24 @@ class WebLearner:
         evidence_items: list[dict[str, str]] = []
 
         for res in results:
+            page_text = ""
+            if hasattr(self.searcher, "fetch_url"):
+                try:
+                    html_content = self.searcher.fetch_url(res.url)
+                    if html_content:
+                        extracted = self.extractor.extract(html_content, url=res.url)
+                        if extracted and extracted.text and extracted.word_count >= 15:
+                            page_text = extracted.text
+                except Exception:
+                    pass
+
+            text_to_use = page_text if page_text else res.snippet
+
             evidence_items.append({
                 "title": res.title,
                 "url": res.url,
                 "snippet": res.snippet,
-                "text": res.snippet,
+                "text": text_to_use,
             })
 
         # 3. Verify evidence and synthesize facts

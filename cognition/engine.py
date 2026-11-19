@@ -178,6 +178,7 @@ class CognitiveEngine:
         vault: Any | None = None,
         web_learner: Any | None = None,
         knowledge_base: Any | None = None,
+        research_engine: Any | None = None,
     ) -> None:
         self.model = model
         self.conversation = conversation
@@ -186,6 +187,7 @@ class CognitiveEngine:
         self.vault = vault
         self.web_learner = web_learner
         self.knowledge_base = knowledge_base
+        self.research_engine = research_engine
 
     def respond(self, user_input: str) -> str:
         """Process a user message and generate Nira's response."""
@@ -223,22 +225,38 @@ class CognitiveEngine:
             )
             response = self._clean_runaway_output(response)
 
-            if self._response_lacks_info(response) and self.web_learner is not None:
+            if self._response_lacks_info(response):
                 clean_topic = self._resolve_contextual_topic(user_input)
-                try:
-                    fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                    if (
-                        fact
-                        and fact.summary
-                        and fact.confidence >= 0.5
-                        and not fact.summary.startswith("No verified information found")
-                    ):
-                        fresh_resp = fact.summary
-                        if fact.sources:
-                            fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
-                        response = fresh_resp
-                except Exception:
-                    pass
+                fresh_resp = None
+                if self.research_engine is not None:
+                    try:
+                        report = self.research_engine.research(query=user_input, topic=clean_topic)
+                        if report and report.summary and not report.summary.startswith("No search results"):
+                            fresh_resp = report.summary
+                            if report.citations:
+                                fresh_resp += "\n\nSources:\n" + "\n".join(
+                                    f"[{c.id}] {c.title} — {c.url}" for c in report.citations[:3]
+                                )
+                    except Exception:
+                        pass
+
+                if fresh_resp is None and self.web_learner is not None:
+                    try:
+                        fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                        if (
+                            fact
+                            and fact.summary
+                            and fact.confidence >= 0.5
+                            and not fact.summary.startswith("No verified information found")
+                        ):
+                            fresh_resp = fact.summary
+                            if fact.sources:
+                                fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
+                    except Exception:
+                        pass
+
+                if fresh_resp:
+                    response = fresh_resp
 
         self.conversation.add_assistant_message(response)
         self.memory_formation.process(user_input)
@@ -932,6 +950,18 @@ class CognitiveEngine:
         r"beautifulsoup",
         r"against their terms of service",
         r"scraping websites or services without",
+        r"not a commonly recognized phrase",
+        r"specific or private matter related to",
+        r"would need more information or context",
+        r"if you could provide more details",
+        r"if you could provide some more context",
+        r"if you have more details",
+        r"more context or details about what you're interested in",
+        r"i'd be happy to try to help",
+        r"data breaches are a significant concern",
+        r"is a topic of interest in the tech community",
+        r"making it challenging to provide a comprehensive answer",
+        r"details of how .* allegedly stole .* are still under investigation",
     )
 
     def _response_lacks_info(self, response_text: str) -> bool:
@@ -1258,20 +1288,35 @@ class CognitiveEngine:
                 has_knowledge = True
 
         # 2. If no local knowledge exists and query is asking for external/web facts, search the web!
-        if not has_knowledge and self.web_learner is not None and self._is_informational_query(user_input):
+        if self.research_engine is not None and hasattr(self.research_engine, "should_research"):
+            needs_research = self.research_engine.should_research(user_input)
+        else:
+            needs_research = self._is_informational_query(user_input)
+
+        if not has_knowledge and needs_research:
             clean_topic = self._resolve_contextual_topic(user_input)
             context.current_focus = session.current_focus
-            try:
-                fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                if (
-                    fact
-                    and fact.summary
-                    and fact.confidence >= 0.5
-                    and not fact.summary.startswith("No verified information found")
-                ):
-                    context.add_web_knowledge(fact.topic, fact.summary, fact.sources)
-            except Exception:
-                pass
+            if self.research_engine is not None:
+                try:
+                    report = self.research_engine.research(query=user_input, topic=clean_topic)
+                    if report and report.summary and not report.summary.startswith("No search results"):
+                        context.add_web_knowledge(report.topic, report.summary, report.sources)
+                        has_knowledge = True
+                except Exception:
+                    pass
+
+            if not has_knowledge and self.web_learner is not None:
+                try:
+                    fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                    if (
+                        fact
+                        and fact.summary
+                        and fact.confidence >= 0.5
+                        and not fact.summary.startswith("No verified information found")
+                    ):
+                        context.add_web_knowledge(fact.topic, fact.summary, fact.sources)
+                except Exception:
+                    pass
 
         return context
 
@@ -1309,22 +1354,38 @@ class CognitiveEngine:
                     prompt=context.build_prompt(),
                     system_prompt=system_prompt,
                 )
-                if self._response_lacks_info(response) and self.web_learner is not None:
+                if self._response_lacks_info(response):
                     clean_topic = self._resolve_contextual_topic(user_input)
-                    try:
-                        fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                        if (
-                            fact
-                            and fact.summary
-                            and fact.confidence >= 0.5
-                            and not fact.summary.startswith("No verified information found")
-                        ):
-                            fresh_resp = fact.summary
-                            if fact.sources:
-                                fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
-                            response = fresh_resp
-                    except Exception:
-                        pass
+                    fresh_resp = None
+                    if self.research_engine is not None:
+                        try:
+                            report = self.research_engine.research(query=user_input, topic=clean_topic)
+                            if report and report.summary and not report.summary.startswith("No search results"):
+                                fresh_resp = report.summary
+                                if report.citations:
+                                    fresh_resp += "\n\nSources:\n" + "\n".join(
+                                        f"[{c.id}] {c.title} — {c.url}" for c in report.citations[:3]
+                                    )
+                        except Exception:
+                            pass
+
+                    if fresh_resp is None and self.web_learner is not None:
+                        try:
+                            fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                            if (
+                                fact
+                                and fact.summary
+                                and fact.confidence >= 0.5
+                                and not fact.summary.startswith("No verified information found")
+                            ):
+                                fresh_resp = fact.summary
+                                if fact.sources:
+                                    fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
+                        except Exception:
+                            pass
+
+                    if fresh_resp:
+                        response = fresh_resp
                 on_token(response)
             else:
                 response_parts = []
@@ -1385,26 +1446,43 @@ class CognitiveEngine:
 
                 response = "".join(response_parts).strip()
 
-                if (not buffer_flushed or self._response_lacks_info(response)) and self.web_learner is not None:
+                if not buffer_flushed or self._response_lacks_info(response):
                     clean_topic = self._resolve_contextual_topic(user_input)
-                    try:
-                        fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                        if (
-                            fact
-                            and fact.summary
-                            and fact.confidence >= 0.5
-                            and not fact.summary.startswith("No verified information found")
-                        ):
-                            fresh_resp = fact.summary
-                            if fact.sources:
-                                fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
-                            if buffer_flushed:
-                                on_token(f"\n\n[Live Web Update]: {fresh_resp}")
-                            else:
-                                on_token(fresh_resp)
+                    fresh_resp = None
+                    if self.research_engine is not None:
+                        try:
+                            report = self.research_engine.research(query=user_input, topic=clean_topic)
+                            if report and report.summary and not report.summary.startswith("No search results"):
+                                fresh_resp = report.summary
+                                if report.citations:
+                                    fresh_resp += "\n\nSources:\n" + "\n".join(
+                                        f"[{c.id}] {c.title} — {c.url}" for c in report.citations[:3]
+                                    )
+                        except Exception:
+                            pass
+
+                    if fresh_resp is None and self.web_learner is not None:
+                        try:
+                            fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                            if (
+                                fact
+                                and fact.summary
+                                and fact.confidence >= 0.5
+                                and not fact.summary.startswith("No verified information found")
+                            ):
+                                fresh_resp = fact.summary
+                                if fact.sources:
+                                    fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
+                        except Exception:
+                            pass
+
+                    if fresh_resp:
+                        if buffer_flushed:
+                            on_token(f"\n\n[Live Web Update]: {fresh_resp}")
+                            response += f"\n\n[Live Web Update]: {fresh_resp}"
+                        else:
+                            on_token(fresh_resp)
                             response = fresh_resp
-                    except Exception:
-                        pass
 
         self.conversation.add_assistant_message(response)
         self.memory_formation.process(user_input)

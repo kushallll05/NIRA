@@ -89,10 +89,24 @@ from guardian.watchdog import NiraGuardian
 from tools.hash_tool import GenerateHashTool
 from learning.web import KnowledgeBase, WebLearner
 from tools.learning import (
-    WebResearchTool,
+    WebResearchTool as LearningWebResearchTool,
     QueryKnowledgeTool,
     RecheckKnowledgeTool,
 )
+from tools.web import (
+    WebCompareSourcesTool,
+    WebExtractContentTool,
+    WebFindInformationTool,
+    WebGetPageMetadataTool,
+    WebOpenUrlTool,
+    WebResearchTool as DedicatedWebResearchTool,
+    WebSearchTool,
+)
+from web.browser_fallback import BrowserFallbackFetcher
+from web.content_extractor import ContentExtractor
+from web.page_fetcher import PageFetcher
+from web.research_engine import WebResearchEngine
+from web.search_engine import WebSearchEngine
 
 from threading import Condition
 class NiraCore:
@@ -103,6 +117,7 @@ class NiraCore:
     ) -> None:
         self.identity = NiraIdentity()
         self.events = EventBus()
+        self.vault = SecureVault(events=self.events)
         self._execution_condition = Condition()
         self._execution_results: dict[str, dict] = {}
 
@@ -170,13 +185,35 @@ class NiraCore:
             events=self.events,
         )
 
+        # Browser controller
+        self.browser_controller = BrowserController()
+
+        # Web Intelligence Subsystem
+        self.web_search_engine = WebSearchEngine(
+            vault=self.vault,
+            browser_controller=self.browser_controller,
+        )
+        self.web_page_fetcher = PageFetcher()
+        self.web_content_extractor = ContentExtractor()
+        self.web_browser_fallback = BrowserFallbackFetcher(
+            browser_controller=self.browser_controller,
+        )
+        self.web_research_engine = WebResearchEngine(
+            search_engine=self.web_search_engine,
+            page_fetcher=self.web_page_fetcher,
+            content_extractor=self.web_content_extractor,
+            browser_fallback=self.web_browser_fallback,
+        )
+
         self.cognitive_engine = CognitiveEngine(
             model=self.model,
             conversation=self.conversation,
             memory=self.memory,
             memory_formation=self.memory_formation,
+            vault=self.vault,
             web_learner=self.web_learner,
             knowledge_base=self.knowledge_base,
+            research_engine=self.web_research_engine,
         )
 
         # Planning
@@ -187,8 +224,6 @@ class NiraCore:
         # Tool system
         self.tool_registry = ToolRegistry()
         self.tool_registry.register(GenerateHashTool())
-
-        self.browser_controller = BrowserController()
 
         self.tool_registry.register(
             BrowserOpenTool(
@@ -288,7 +323,6 @@ class NiraCore:
         self.tool_registry.register(FileReadDocumentTool(controller=self.file_controller))
 
         # Secure Vault
-        self.vault = SecureVault(events=self.events)
         self.cognitive_engine.vault = self.vault
         self.tool_registry.register(VaultStoreSecretTool(vault=self.vault))
         self.tool_registry.register(VaultGetSecretTool(vault=self.vault))
@@ -299,9 +333,18 @@ class NiraCore:
         self.tool_registry.register(VaultStatusTool(vault=self.vault))
 
         # Web Learning & Knowledge Base Tools
-        self.tool_registry.register(WebResearchTool(learner=self.web_learner))
+        self.tool_registry.register(LearningWebResearchTool(learner=self.web_learner))
         self.tool_registry.register(QueryKnowledgeTool(knowledge_base=self.knowledge_base))
         self.tool_registry.register(RecheckKnowledgeTool(learner=self.web_learner))
+
+        # Web Intelligence Tools
+        self.tool_registry.register(WebSearchTool(search_engine=self.web_search_engine))
+        self.tool_registry.register(WebOpenUrlTool(page_fetcher=self.web_page_fetcher, content_extractor=self.web_content_extractor))
+        self.tool_registry.register(WebExtractContentTool(content_extractor=self.web_content_extractor))
+        self.tool_registry.register(DedicatedWebResearchTool(research_engine=self.web_research_engine))
+        self.tool_registry.register(WebFindInformationTool(research_engine=self.web_research_engine))
+        self.tool_registry.register(WebCompareSourcesTool(research_engine=self.web_research_engine, verifier=self.web_research_engine.verifier))
+        self.tool_registry.register(WebGetPageMetadataTool(page_fetcher=self.web_page_fetcher, content_extractor=self.web_content_extractor))
 
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
@@ -543,9 +586,21 @@ class NiraCore:
             result_data = result.get("result_data")
             if isinstance(result_data, dict) and "summary" in result_data:
                 summary = result_data.get("summary", "")
+                citations = result_data.get("citations", [])
                 sources = result_data.get("sources", [])
                 response = f"{summary}"
-                if sources:
+                if citations:
+                    cite_lines = []
+                    for idx, c in enumerate(citations[:5], 1):
+                        if isinstance(c, dict):
+                            cid = c.get("id", idx)
+                            ctitle = c.get("title", "Source")
+                            curl = c.get("url", "")
+                            cite_lines.append(f"[{cid}] {ctitle} — {curl}")
+                        else:
+                            cite_lines.append(f"- {c}")
+                    response += "\n\nSources:\n" + "\n".join(cite_lines)
+                elif sources:
                     response += "\n\nSources:\n" + "\n".join(f"- {s}" for s in sources[:5])
             elif isinstance(result_data, dict) and "result" in result_data and isinstance(result_data["result"], str):
                 response = result_data["result"]

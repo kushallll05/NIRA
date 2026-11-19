@@ -256,9 +256,10 @@ class ActionResolver:
             raw_topic = research_match.group(1).strip().strip("'\"")
             clean_topic = re.sub(r"[\.!?]+$", "", raw_topic).strip()
             clean_topic = re.sub(r"\bnivida\b", "nvidia", clean_topic, flags=re.IGNORECASE)
-            if self.registry.has("learning.web_research"):
+            tool_name = "web.research" if self.registry.has("web.research") else "learning.web_research"
+            if self.registry.has(tool_name):
                 return Action(
-                    tool_name="learning.web_research",
+                    tool_name=tool_name,
                     arguments={"topic": clean_topic},
                     description=description,
                 )
@@ -545,11 +546,12 @@ class ActionResolver:
                         "case", "nvidia", "nivida", "quantum", "development", "source", "facts",
                         "who", "what", "how", "why", "happened", "happening"
                     ))
-                    if self.registry.has("learning.web_research") and is_info_search:
+                    tool_name = "web.research" if self.registry.has("web.research") else "learning.web_research"
+                    if self.registry.has(tool_name) and is_info_search:
                         clean_topic = re.sub(r"^(?:more\s+)?info(?:rmation)?\s+(?:about|on|for)\s+", "", query, flags=re.IGNORECASE).strip() or query
                         clean_topic = re.sub(r"\bnivida\b", "nvidia", clean_topic, flags=re.IGNORECASE)
                         return Action(
-                            tool_name="learning.web_research",
+                            tool_name=tool_name,
                             arguments={"topic": clean_topic},
                             description=description,
                         )
@@ -681,10 +683,11 @@ class ActionResolver:
 
         # Fallback for search or research phrases that didn't hit strict patterns
         words_set = set(re.findall(r"\w+", lowered))
-        if words_set.intersection({"research", "learn", "sources"}):
-            if self.registry.has("learning.web_research"):
+        if words_set.intersection({"research", "learn", "sources", "scrape"}):
+            tool_name = "web.research" if self.registry.has("web.research") else "learning.web_research"
+            if self.registry.has(tool_name):
                 return Action(
-                    tool_name="learning.web_research",
+                    tool_name=tool_name,
                     arguments={"topic": text},
                     description=description,
                 )
