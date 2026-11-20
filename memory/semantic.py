@@ -7,11 +7,8 @@ storing L2-normalized dense vector embeddings in SQLite.
 from __future__ import annotations
 
 import hashlib
-import json
-import os
 from pathlib import Path
 import sqlite3
-from typing import Any
 
 import numpy as np
 

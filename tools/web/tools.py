@@ -7,7 +7,6 @@ from typing import Any
 from tools.base import Tool
 from tools.result import ToolResult
 from web.content_extractor import ContentExtractor
-from web.models import SearchQuery
 from web.page_fetcher import PageFetcher
 from web.research_engine import WebResearchEngine
 from web.search_engine import WebSearchEngine

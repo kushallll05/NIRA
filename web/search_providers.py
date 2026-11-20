@@ -7,7 +7,7 @@ import html
 import os
 import re
 from typing import Any
-from urllib.parse import quote_plus, unquote
+from urllib.parse import unquote
 
 import requests
 

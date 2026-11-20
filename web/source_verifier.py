@@ -6,7 +6,7 @@ import re
 from typing import Sequence
 from urllib.parse import urlparse
 
-from web.models import ExtractedArticle, VerifiedClaim
+from web.models import ExtractedArticle
 
 
 class SourceVerifier:

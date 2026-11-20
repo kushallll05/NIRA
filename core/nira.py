@@ -107,8 +107,9 @@ from web.content_extractor import ContentExtractor
 from web.page_fetcher import PageFetcher
 from web.research_engine import WebResearchEngine
 from web.search_engine import WebSearchEngine
-
 from threading import Condition
+
+
 class NiraCore:
     @staticmethod
     def _load_dotenv_if_present() -> None:

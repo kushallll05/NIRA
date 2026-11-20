@@ -2,7 +2,6 @@ import re
 import time
 import queue
 import threading
-import numpy as np
 import sounddevice as sd
 from PyQt6.QtCore import QObject, pyqtSignal
 

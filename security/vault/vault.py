@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import tempfile
-import time
 from typing import Any
 
 from security.authentication.pin import PinAuthenticator

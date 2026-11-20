@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
 import json
 import sqlite3
-from typing import Any
 
 from web.models import ExtractedArticle, SearchResultItem
 

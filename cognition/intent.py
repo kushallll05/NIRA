@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 @dataclass
@@ -33,4 +33,4 @@ class Intent:
     requires_action: bool = False
     action_type: str = ""
     goal_title: str = ""
-    extracted_target: str = ""
+    extracted_target: str = ""

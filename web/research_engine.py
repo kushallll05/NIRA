@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from web.browser_fallback import BrowserFallbackFetcher
 from web.cache import WebCache
 from web.citation_manager import CitationManager
 from web.content_extractor import ContentExtractor
-from web.models import ExtractedArticle, ResearchReport, SearchResultItem, VerifiedClaim
+from web.models import ExtractedArticle, ResearchReport, VerifiedClaim
 from web.page_fetcher import PageFetcher
 from web.relevance_ranker import RelevanceRanker
 from web.search_engine import WebSearchEngine

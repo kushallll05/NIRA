@@ -1,6 +1,6 @@
-
 import asyncio
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -8,6 +8,7 @@ import wave
 from pathlib import Path
 
 import edge_tts
+import imageio_ffmpeg
 import numpy as np
 import pyttsx3
 import pygame
@@ -377,9 +378,6 @@ class VoiceController:
             return None
 
         text = str(text).strip()
-        import subprocess
-        import imageio_ffmpeg
-
         ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
 
         async def _fetch():
@@ -431,9 +429,6 @@ class VoiceController:
     def _speak_edge(self, text):
         """Stream Emma's MP3 output through FFmpeg into sounddevice."""
         self.edge_audio_started.clear()
-        import subprocess
-        import imageio_ffmpeg
-
         ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
         started = time.perf_counter()
         first_pcm_time = None

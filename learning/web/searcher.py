@@ -9,8 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import html
 import re
-from typing import Any
-from urllib.parse import quote_plus, unquote
+from urllib.parse import unquote
 
 import requests
 

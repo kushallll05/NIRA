@@ -1,42 +1,20 @@
 
 from html import escape
 from voice.controller import VoiceController
-from voice.pipeline import ConcurrentSpeechPipeline, clean_text_for_speech
+from voice.pipeline import ConcurrentSpeechPipeline
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
-    QTextEdit,
     QTextBrowser,
     QLineEdit,
     QPushButton,
     QLabel,
     QFrame,
 )
-from PyQt6.QtCore import Qt, QPoint
-from PyQt6.QtCore import Qt, QPoint, QThread, pyqtSignal
 from PyQt6.QtCore import Qt, QPoint, QThread, QTimer, pyqtSignal
 
 import re
-
-
-EMOJI_PATTERN = re.compile(
-    "["
-    "\U0001F1E6-\U0001F1FF"
-    "\U0001F300-\U0001FAFF"
-    "\U00002600-\U000027BF"
-    "\U0001F3FB-\U0001F3FF"
-    "\u200d\uFE0F\uFE0E"
-    "]+"
-)
-
-
-def clean_text_for_speech(text: str) -> str:
-    """Remove emojis from text before sending it to TTS."""
-    text = EMOJI_PATTERN.sub("", text)
-    text = re.sub(r"\s+", " ", text)
-    text = re.sub(r"\s+([,.!?])", r"\1", text)
-    return text.strip()
 
 
 class ChatWorker(QThread):

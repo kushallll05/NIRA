@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from typing import Sequence
-from urllib.parse import urlparse
 
 from web.models import ExtractedArticle, SearchResultItem
 
