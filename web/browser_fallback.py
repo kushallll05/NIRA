@@ -37,19 +37,21 @@ class BrowserFallbackFetcher:
                     error=f"Browser navigation failed: {open_res.error}",
                 )
 
-            # Extract rendered HTML content if page object is accessible
-            page = getattr(self.browser_controller, "_page", None)
-            if page is not None:
+            # Thread-safe extraction of rendered HTML content
+            html_content = ""
+            if hasattr(self.browser_controller, "get_html_content"):
                 try:
-                    html_content = page.content()
-                    return FetchedPage(
-                        url=page.url or url,
-                        status_code=200,
-                        html_content=html_content,
-                        is_browser_rendered=True,
-                    )
+                    html_content = self.browser_controller.get_html_content()
                 except Exception:
                     pass
+
+            if html_content:
+                return FetchedPage(
+                    url=url,
+                    status_code=200,
+                    html_content=html_content,
+                    is_browser_rendered=True,
+                )
 
             # Fallback to read_page tool result
             read_res = self.browser_controller.read_page()

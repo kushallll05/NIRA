@@ -59,10 +59,11 @@ class OpportunityDetector:
     Scans internal state, environment, and goal managers to discover actionable opportunities.
     """
 
-    def __init__(self, idle_cycle_threshold: int = 10) -> None:
+    def __init__(self, idle_cycle_threshold: int = 300) -> None:
         self.idle_cycle_threshold = idle_cycle_threshold
         self._custom_detectors: list[Callable[[dict[str, Any]], list[Opportunity]]] = []
         self._history: dict[str, Opportunity] = {}
+        self._last_idle_suggestion_time: datetime | None = None
 
     def register_detector(
         self,
@@ -100,20 +101,26 @@ class OpportunityDetector:
                         )
                     )
 
-        # 2. Built-in: Idle detection & proactive suggestions
+        # 2. Built-in: Idle detection & proactive suggestions (rate limited to once per 10 minutes)
         idle_cycles = ctx.get("idle_cycles", 0)
         has_pending = bool(ctx.get("has_pending_work", False))
-        if idle_cycles >= self.idle_cycle_threshold and not has_pending:
+        now_utc = datetime.now(timezone.utc)
+        cooldown_passed = (
+            self._last_idle_suggestion_time is None
+            or (now_utc - self._last_idle_suggestion_time) > timedelta(minutes=10)
+        )
+        if idle_cycles >= self.idle_cycle_threshold and not has_pending and cooldown_passed:
+            self._last_idle_suggestion_time = now_utc
             discovered.append(
                 Opportunity(
                     title="Nira idle check and assistance offer",
                     description=f"System has been idle for {idle_cycles} cycles with zero pending tasks.",
                     opportunity_type=OpportunityType.IDLE_ASSISTANCE,
-                    priority=2,
+                    priority=1,
                     source="idle_monitor",
                     suggested_action={"action": "proactive_status_check"},
                     risk_level="safe",
-                    expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+                    expires_at=now_utc + timedelta(minutes=30),
                 )
             )
 

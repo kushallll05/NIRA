@@ -166,7 +166,18 @@ class InitiativeEngine:
 
             # AUTONOMOUS / FULL INITIATIVE MODE:
             elif self.controller.level in (AutonomyLevel.AUTONOMOUS, AutonomyLevel.FULL_INITIATIVE):
-                if self.controller.can_autonomously_execute(op.risk_level):
+                # Idle assistance & user reminders are user-facing suggestions, NOT autonomous tool goals
+                if op.opportunity_type in (OpportunityType.IDLE_ASSISTANCE, OpportunityType.USER_REMINDER, OpportunityType.UNFINISHED_THREAD):
+                    suggestion = self.suggester.format_suggestion(op)
+                    result.suggestions_created += 1
+                    if self.events is not None:
+                        self.events.publish(
+                            NiraEvent(
+                                name="autonomy.suggestion_created",
+                                data=suggestion.to_dict(),
+                            )
+                        )
+                elif self.controller.can_autonomously_execute(op.risk_level):
                     # Only spawn new goals if it's not already pointing to an existing pending goal
                     if op.opportunity_type != OpportunityType.PENDING_GOAL and gm is not None and hasattr(gm, "add_goal"):
                         action = op.suggested_action

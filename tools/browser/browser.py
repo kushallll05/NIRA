@@ -746,6 +746,16 @@ class BrowserController:
             pass
 
     @_run_on_browser_thread
+    def get_html_content(self) -> str:
+        """Thread-safe extraction of rendered page HTML content."""
+        if self._page is None:
+            return ""
+        try:
+            return self._page.content()
+        except Exception:
+            return ""
+
+    @_run_on_browser_thread
     def read_page(self) -> ToolResult:
         if self._page is None:
             return ToolResult(

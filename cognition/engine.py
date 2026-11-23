@@ -187,6 +187,67 @@ class CognitiveEngine:
         self.web_learner = web_learner
         self.knowledge_base = knowledge_base
         self.research_engine = research_engine
+        self._target_aliases: dict[str, set[str]] = {}
+
+    DEFAULT_TARGET_ALIASES: dict[str, list[str]] = {
+        "insta": ["instagram", "ig"],
+        "instagram": ["insta", "ig"],
+        "ig": ["instagram", "insta"],
+        "fb": ["facebook"],
+        "facebook": ["fb"],
+        "yt": ["youtube"],
+        "youtube": ["yt"],
+        "wa": ["whatsapp"],
+        "whatsapp": ["wa"],
+        "tg": ["telegram"],
+        "telegram": ["tg"],
+        "tw": ["twitter", "x"],
+        "twitter": ["tw", "x"],
+        "x": ["twitter", "tw"],
+        "gh": ["github"],
+        "github": ["gh"],
+        "gmail": ["google", "googlemail", "google mail"],
+        "google": ["gmail"],
+        "pw": ["password"],
+        "pwd": ["password"],
+    }
+
+    def _get_all_target_aliases(self, target: str) -> list[str]:
+        target_clean = target.strip().lower()
+        results = [target_clean]
+
+        if target_clean in self.DEFAULT_TARGET_ALIASES:
+            for alias in self.DEFAULT_TARGET_ALIASES[target_clean]:
+                if alias not in results:
+                    results.append(alias)
+
+        if target_clean in self._target_aliases:
+            for alias in self._target_aliases[target_clean]:
+                if alias not in results:
+                    results.append(alias)
+
+        store = getattr(self.memory, "store", None)
+        if store and hasattr(store, "list_memories"):
+            try:
+                for cand in store.list_memories(limit=500):
+                    content = str(cand.content).lower()
+                    if content.startswith("alias link:") and target_clean in content:
+                        m = re.search(r"alias link:\s*(\w+)\s+and\s+(\w+)", content)
+                        if m:
+                            t1, t2 = m.group(1), m.group(2)
+                            other = t2 if t1 == target_clean else t1
+                            if other not in results:
+                                results.append(other)
+            except Exception:
+                pass
+
+        for cand in list(results):
+            if len(cand) >= 4:
+                for known in self.DEFAULT_TARGET_ALIASES:
+                    if (cand in known or known in cand) and known not in results:
+                        results.append(known)
+
+        return results
 
     def respond(self, user_input: str) -> str:
         """Process a user message and generate Nira's response."""
@@ -406,6 +467,70 @@ class CognitiveEngine:
         PASSWORD_TOKEN_PAT = r"(?:passwords?|passords?|paswords?|passwrods?|passwards?|psswords?|passowrds?|pwds?)"
         cleaned_input = self._clean_conversational_input(user_input)
 
+        # Target alias linking: "insta and instagram is same", "no Insta and instagram are same", "treat x as y"
+        alias_pattern = (
+            r"^(?:(?:no|actually|wait)\s*,?\s*)?"
+            r"(?:remember\s+(?:that\s+)?)?"
+            r"(?:(\w+)\s+and\s+(\w+)\s+(?:is|are)\s+(?:the\s+)?same\b|"
+            r"(\w+)\s+(?:is|are)\s+(?:the\s+)?same\s+(?:thing\s+)?as\s+(\w+)\b|"
+            r"treat\s+(\w+)\s+as\s+(\w+)\b|"
+            r"link\s+(\w+)\s+(?:to|with|and)\s+(\w+)\b)"
+            r"(?:\s+(?:thing|please|okay|right|now))?\??$"
+        )
+        alias_match = re.match(alias_pattern, cleaned_input, re.IGNORECASE)
+        if alias_match:
+            groups = [g for g in alias_match.groups() if g is not None]
+            if len(groups) >= 2:
+                t1, t2 = groups[0].lower(), groups[1].lower()
+                self._target_aliases.setdefault(t1, set()).add(t2)
+                self._target_aliases.setdefault(t2, set()).add(t1)
+
+                self.memory.remember(
+                    content=f"Alias link: {t1} and {t2} are the same",
+                    memory_type="preference",
+                    importance=0.9,
+                )
+
+                synced_val = None
+                if getattr(self, "vault", None) is not None and not self.vault.is_locked:
+                    val1 = self.vault.get_secret(f"{t1}_password") or self.vault.get_secret(t1)
+                    val2 = self.vault.get_secret(f"{t2}_password") or self.vault.get_secret(t2)
+                    if val1 and not val2:
+                        self.vault.store_secret(f"{t2}_password", val1, category="password")
+                        synced_val = val1
+                    elif val2 and not val1:
+                        self.vault.store_secret(f"{t1}_password", val2, category="password")
+                        synced_val = val2
+
+                store = getattr(self.memory, "store", None)
+                if store and hasattr(store, "list_memories"):
+                    try:
+                        memories = store.list_memories(limit=1000)
+                        pwd1 = None
+                        pwd2 = None
+                        for cand in memories:
+                            if cand.memory_type == "credential":
+                                if t1 in cand.content.lower() and not pwd1:
+                                    parts = re.split(r"\s+(?:is|as|to|=|:)\s+", cand.content, maxsplit=1)
+                                    if len(parts) == 2:
+                                        pwd1 = parts[1].strip()
+                                if t2 in cand.content.lower() and not pwd2:
+                                    parts = re.split(r"\s+(?:is|as|to|=|:)\s+", cand.content, maxsplit=1)
+                                    if len(parts) == 2:
+                                        pwd2 = parts[1].strip()
+
+                        if pwd1 and not pwd2:
+                            self.memory.remember(f"{t2} password is {pwd1}", memory_type="credential", importance=1.0)
+                            synced_val = pwd1
+                        elif pwd2 and not pwd1:
+                            self.memory.remember(f"{t1} password is {pwd2}", memory_type="credential", importance=1.0)
+                            synced_val = pwd2
+                    except Exception:
+                        pass
+
+                synced_msg = f" Your saved password ({synced_val}) is now linked and accessible with both names." if synced_val else ""
+                return f"Understood. I have linked '{t1}' and '{t2}'.{synced_msg}"
+
         # Password / secret save or update: "my insta passord is i love neha", "update my gmail password to I love Neha", etc.
         save_pattern = (
             r"^(?:save|remember(?:\s+that)?|store|update|change|set|reset)?\s*"
@@ -463,59 +588,65 @@ class CognitiveEngine:
         # Password / secret query: "whats test password", "what is test password", "whats my insta passord", etc.
         query_pattern = (
             r"^(?:whats|what\'s|what\s+is|show|get|tell\s+me|give\s+me)\s+(?:the\s+|my\s+)?"
-            rf"(?:(\w+)\s+{PASSWORD_TOKEN_PAT}|{PASSWORD_TOKEN_PAT}(?:\s+for\s+(\w+))?)\??$"
+            rf"(?:(\w+)\s+{PASSWORD_TOKEN_PAT}|{PASSWORD_TOKEN_PAT}(?:\s+for\s+(\w+))?)"
+            r"(?:\s+(?:now|currently|again|today|please))?\??$"
         )
         query_match = re.match(query_pattern, cleaned_input, re.IGNORECASE)
         if query_match:
-            target = (query_match.group(1) or query_match.group(2) or "default").lower()
+            raw_target = (query_match.group(1) or query_match.group(2) or "default").lower()
+            candidates = self._get_all_target_aliases(raw_target)
 
-            # 1. Check Secure Vault first if available
+            # 1. Check Secure Vault first across all candidate aliases
             if getattr(self, "vault", None) is not None and self.vault.is_initialized:
-                key_variants = [f"{target}_password", target, f"{target} password"]
                 if not self.vault.is_locked:
-                    for k in key_variants:
-                        val = self.vault.get_secret(k)
-                        if val is not None:
-                            return f"Your {target} password is: {val}"
+                    for cand in candidates:
+                        for k in [f"{cand}_password", cand, f"{cand} password"]:
+                            val = self.vault.get_secret(k)
+                            if val is not None:
+                                return f"Your {raw_target} password is: {val}"
                 else:
-                    return f"Your {target} password may be stored in the Secure Vault. Please unlock the vault with your master PIN to view it."
+                    return f"Your {raw_target} password may be stored in the Secure Vault. Please unlock the vault with your master PIN to view it."
 
-            # 2. Check persistent long-term memory
-            memories = self.memory.search(f"{target} password", limit=5)
-            # Sort newest first
-            memories.sort(
-                key=lambda m: getattr(m, "created_at", None) or "",
-                reverse=True,
-            )
-            for m in memories:
-                ext_match = re.search(
-                    rf"(?:(?:my\s+)?(?:{re.escape(target)}\s+{PASSWORD_TOKEN_PAT}|{PASSWORD_TOKEN_PAT}\s+(?:for\s+)?{re.escape(target)})\s+(?:is|as|to|=|:)\s*)(.+)$",
-                    m.content,
-                    re.IGNORECASE,
+            # 2. Check persistent long-term memory across all candidate aliases
+            for cand in candidates:
+                memories = self.memory.search(f"{cand} password", limit=5)
+                memories.sort(
+                    key=lambda m: getattr(m, "created_at", None) or "",
+                    reverse=True,
                 )
-                if ext_match:
-                    pwd = self._clean_password_value(ext_match.group(1))
-                    return f"Your {target} password is: {pwd}"
-                if target in m.content.lower() and any(tok in m.content.lower() for tok in ("password", "passord", "pasword")):
-                    parts = re.split(r"\s+(?:is|as|to|=|:)\s+", m.content, maxsplit=1)
-                    if len(parts) == 2:
-                        pwd = self._clean_password_value(parts[1])
-                        return f"Your {target} password is: {pwd}"
-                    return f"According to your saved memories: {m.content}"
+                for m in memories:
+                    ext_match = re.search(
+                        rf"(?:(?:my\s+)?(?:{re.escape(cand)}\s+{PASSWORD_TOKEN_PAT}|{PASSWORD_TOKEN_PAT}\s+(?:for\s+)?{re.escape(cand)})\s+(?:is|as|to|=|:)\s*)(.+)$",
+                        m.content,
+                        re.IGNORECASE,
+                    )
+                    if ext_match:
+                        pwd = self._clean_password_value(ext_match.group(1))
+                        return f"Your {raw_target} password is: {pwd}"
+                    if cand in m.content.lower() and any(tok in m.content.lower() for tok in ("password", "passord", "pasword")):
+                        parts = re.split(r"\s+(?:is|as|to|=|:)\s+", m.content, maxsplit=1)
+                        if len(parts) == 2:
+                            pwd = self._clean_password_value(parts[1])
+                            return f"Your {raw_target} password is: {pwd}"
+                        return f"According to your saved memories: {m.content}"
 
             # 3. Not found
-            return f"I don't have a saved {target} password in memory or the Secure Vault. You can save one by saying 'save {target} password as <value>'."
+            return f"I don't have a saved {raw_target} password in memory or the Secure Vault. You can save one by saying 'save {raw_target} password as <value>'."
 
         # Tavily credit / quota / balance query
         tavily_credit_pattern = re.compile(
             r"(?:"
-            r"(?:how\s+(?:many|much)\s+)?tavily\s+(?:credits?|balance|quota)(?:\s+(?:is|are)?\s*(?:left|remaining|with\s+me|\?)+)*"
+            r"(?:how\s+(?:many|much)\s+)?tavily\s+(?:credits?|balance|quota)"
             r"|"
             r"(?:whats?|what\s+is|show|check|get|tell\s+me)\s+(?:my\s+|the\s+)?tavily\s+(?:credits?|balance|quota)"
             r"|"
             r"tavily\s+(?:credits?|balance|quota)"
             r"|"
-            r"how\s+(?:many|much)\s+credits?\s+(?:do\s+i\s+have\s+)?(?:left|remaining)\s+(?:on|in|with|for)\s+tavily"
+            r"how\s+(?:many|much)\s+credits?\s+(?:do\s+i\s+have\s+)?(?:left|remaining)?\s*(?:on|in|with|for)?\s*tavily"
+            r"|"
+            r"tavily.*?(?:credits?|balance|quota).*?(?:left|remaining|balance|available|with\s+me)"
+            r"|"
+            r"(?:credits?|balance|quota).*?tavily"
             r")",
             re.IGNORECASE,
         )
@@ -1067,6 +1198,29 @@ class CognitiveEngine:
             (r"\bamdd\b", "amd"),
             (r"\byotube\b", "youtube"),
             (r"\byoutub\b", "youtube"),
+            (r"\binstgram\b", "instagram"),
+            (r"\binstgrm\b", "instagram"),
+            (r"\bupdstes\b", "updates"),
+            (r"\bupdtes\b", "updates"),
+            (r"\bupdats\b", "updates"),
+            (r"\bpf\b", "of"),
+            (r"\bpasswrd\b", "password"),
+            (r"\bpassowrd\b", "password"),
+            (r"\bpassord\b", "password"),
+            (r"\bpasword\b", "password"),
+            (r"\bkarantaka\b", "karnataka"),
+            (r"\bkaranataka\b", "karnataka"),
+            (r"\bwhatspp\b", "whatsapp"),
+            (r"\bwhatsap\b", "whatsapp"),
+            (r"\bwatsapp\b", "whatsapp"),
+            (r"\bwatsap\b", "whatsapp"),
+            (r"\btelegrame\b", "telegram"),
+            (r"\btelgram\b", "telegram"),
+            (r"\bfacebok\b", "facebook"),
+            (r"\bfacbook\b", "facebook"),
+            (r"\btwiter\b", "twitter"),
+            (r"\btwittr\b", "twitter"),
+            (r"\btavly\b", "tavily"),
         ]
         res = text
         for pat, repl in substitutions:
@@ -1395,13 +1549,6 @@ class CognitiveEngine:
                         has_knowledge = True
                 except Exception:
                     pass
-
-            if not has_knowledge and needs_research:
-                context.add_web_knowledge(
-                    topic="Search Notice",
-                    summary="[LIVE WEB SEARCH NOTICE: Live web search was requested for current/time-sensitive information, but no live online search results could be retrieved. Explain clearly that live internet search is unavailable/unconfigured, and state that any details provided are from offline training data and NOT verified against current reports. NEVER present training data as today's confirmed news.]",
-                    sources=["Offline Training Data"],
-                )
 
         return context
 
