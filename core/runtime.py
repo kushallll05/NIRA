@@ -1,6 +1,7 @@
 
 from threading import Event, Thread, current_thread, Lock
 from time import monotonic
+from typing import Any
 
 from autonomy.evaluation import EvaluationEngine
 from autonomy.goals import GoalManager
@@ -29,6 +30,7 @@ class NiraRuntime:
         plan_executor: PlanExecutor | None = None,
         evaluation_engine: EvaluationEngine | None = None,
         recovery_engine: RecoveryEngine | None = None,
+        initiative_engine: Any = None,
     ) -> None:
         if tick_interval <= 0:
             raise ValueError("tick_interval must be greater than zero.")
@@ -42,6 +44,7 @@ class NiraRuntime:
         self.plan_executor = plan_executor
         self.evaluation_engine = evaluation_engine
         self.recovery_engine = recovery_engine
+        self.initiative_engine = initiative_engine
 
         self.internal_loop = NiraInternalLoop(
             goals=self.goals,
@@ -49,6 +52,7 @@ class NiraRuntime:
             plan_executor=self.plan_executor,
             evaluation_engine=self.evaluation_engine,
             recovery_engine=self.recovery_engine,
+            initiative_engine=self.initiative_engine,
             events=self.events,
         )
 

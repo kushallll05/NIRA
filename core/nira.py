@@ -396,6 +396,16 @@ class NiraCore:
             planner=self.planner,
         )
 
+        # Initiative Engine (Phase 10)
+        from autonomy.controller import AutonomyController, AutonomyLevel
+        from autonomy.initiative.engine import InitiativeEngine
+
+        self.autonomy_controller = AutonomyController(AutonomyLevel.AUTONOMOUS)
+        self.initiative_engine = InitiativeEngine(
+            controller=self.autonomy_controller,
+            events=self.events,
+        )
+
         # Runtime
         self.runtime = NiraRuntime(
             events=self.events,
@@ -403,6 +413,7 @@ class NiraCore:
             plan_executor=self.plan_executor,
             evaluation_engine=self.evaluation_engine,
             recovery_engine=self.recovery_engine,
+            initiative_engine=self.initiative_engine,
         )
 
         self.guardian = NiraGuardian(
@@ -803,3 +814,30 @@ class NiraCore:
         )
 
         return response
+
+    # --- Initiative & Autonomy Controls (Phase 10) ---
+
+    def set_autonomy_level(self, level: str, authenticated: bool = True) -> bool:
+        """Set Nira's autonomy level: 'manual', 'assisted', 'autonomous', or 'full_initiative'."""
+        return self.autonomy_controller.set_level(level, authenticated=authenticated)
+
+    def get_autonomy_level(self) -> str:
+        """Get the current active autonomy level name."""
+        return self.autonomy_controller.level.value
+
+    def get_pending_suggestions(self) -> list:
+        """Get list of active proactive suggestions waiting for user response."""
+        return self.initiative_engine.get_pending_suggestions()
+
+    def accept_suggestion(self, suggestion_id: str):
+        """Accept a proactive suggestion and schedule/execute its action."""
+        return self.initiative_engine.accept_suggestion(suggestion_id, goal_manager=self.runtime.goals)
+
+    def dismiss_suggestion(self, suggestion_id: str) -> bool:
+        """Dismiss a proactive suggestion."""
+        return self.initiative_engine.dismiss_suggestion(suggestion_id)
+
+    def schedule_task(self, title: str, action: dict, **kwargs):
+        """Schedule a proactive, delayed, or recurring task."""
+        return self.initiative_engine.schedule_task(title, action, **kwargs)
+

@@ -1,6 +1,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from autonomy.evaluation import EvaluationEngine, EvaluationResult
 from autonomy.goals import GoalManager
@@ -27,6 +28,7 @@ class InternalCycleResult:
     evaluation: EvaluationResult | None
     recovery_result: RecoveryResult | None
     timestamp: datetime
+    initiative_result: Any = None
 
 
 class NiraInternalLoop:
@@ -39,6 +41,7 @@ class NiraInternalLoop:
         recovery_engine: RecoveryEngine | None = None,
         observation_engine: ObservationEngine | None = None,
         decision_engine: DecisionEngine | None = None,
+        initiative_engine: Any = None,
         events: EventBus | None = None,
     ) -> None:
         self.goals = goals
@@ -48,10 +51,13 @@ class NiraInternalLoop:
         self.recovery_engine = recovery_engine
         self.observation_engine = observation_engine or ObservationEngine()
         self.decision_engine = decision_engine or DecisionEngine()
+        self.initiative_engine = initiative_engine
 
         self.last_observation: ObservationSnapshot | None = None
         self.last_decision: DecisionResult | None = None
         self.last_action_feedback: dict | None = None
+        self.last_initiative_result: Any = None
+        self.idle_cycles: int = 0
 
         self.cycle_count = 0
         self.events = events
@@ -129,6 +135,7 @@ class NiraInternalLoop:
                     evaluation=None,
                     recovery_result=None,
                     timestamp=datetime.now().astimezone(),
+                    initiative_result=self.last_initiative_result,
                 )
 
             goal = self.goals.get_goal(executed_goal_id)
@@ -185,6 +192,7 @@ class NiraInternalLoop:
             evaluation=evaluation,
             recovery_result=recovery_result,
             timestamp=datetime.now().astimezone(),
+            initiative_result=self.last_initiative_result,
         )
 
     def observe(self) -> bool:
@@ -213,7 +221,27 @@ class NiraInternalLoop:
         return self.last_observation is not None
 
     def check_pending_work(self) -> bool:
-        return self.goals.has_pending_work()
+        if self.goals.has_pending_work():
+            self.idle_cycles = 0
+            return True
+
+        self.idle_cycles += 1
+        if self.initiative_engine is not None:
+            ctx = {
+                "goals": self.goals,
+                "idle_cycles": self.idle_cycles,
+                "cycle_count": self.cycle_count,
+                "has_pending_work": False,
+            }
+            self.last_initiative_result = self.initiative_engine.evaluate_initiative(
+                ctx,
+                goal_manager=self.goals,
+            )
+            if self.goals.has_pending_work():
+                self.idle_cycles = 0
+                return True
+
+        return False
 
     def decide_action(self, work_available: bool) -> bool:
         if not work_available:
