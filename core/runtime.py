@@ -31,6 +31,7 @@ class NiraRuntime:
         evaluation_engine: EvaluationEngine | None = None,
         recovery_engine: RecoveryEngine | None = None,
         initiative_engine: Any = None,
+        experience_journal: Any = None,
     ) -> None:
         if tick_interval <= 0:
             raise ValueError("tick_interval must be greater than zero.")
@@ -45,6 +46,7 @@ class NiraRuntime:
         self.evaluation_engine = evaluation_engine
         self.recovery_engine = recovery_engine
         self.initiative_engine = initiative_engine
+        self.experience_journal = experience_journal
 
         self.internal_loop = NiraInternalLoop(
             goals=self.goals,
@@ -53,6 +55,7 @@ class NiraRuntime:
             evaluation_engine=self.evaluation_engine,
             recovery_engine=self.recovery_engine,
             initiative_engine=self.initiative_engine,
+            experience_journal=self.experience_journal,
             events=self.events,
         )
 

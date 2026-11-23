@@ -42,6 +42,7 @@ class NiraInternalLoop:
         observation_engine: ObservationEngine | None = None,
         decision_engine: DecisionEngine | None = None,
         initiative_engine: Any = None,
+        experience_journal: Any = None,
         events: EventBus | None = None,
     ) -> None:
         self.goals = goals
@@ -52,6 +53,7 @@ class NiraInternalLoop:
         self.observation_engine = observation_engine or ObservationEngine()
         self.decision_engine = decision_engine or DecisionEngine()
         self.initiative_engine = initiative_engine
+        self.experience_journal = experience_journal
 
         self.last_observation: ObservationSnapshot | None = None
         self.last_decision: DecisionResult | None = None
@@ -155,6 +157,41 @@ class NiraInternalLoop:
                 evaluation = self.evaluation_engine.evaluate(
                     execution_result
                 )
+
+                if self.experience_journal is not None:
+                    try:
+                        from learning.experience.models import ExperienceEntry, ExperienceOutcome
+                        successful_tools = []
+                        failed_tools = []
+                        for step in plan.steps:
+                            action_name = getattr(step, "action_type", "") or getattr(step, "tool_name", "")
+                            if step.status == "completed":
+                                successful_tools.append(action_name)
+                            elif step.status == "failed":
+                                failed_tools.append(action_name)
+
+                        entry = ExperienceEntry(
+                            goal_id=executed_goal_id,
+                            title=goal.title if goal is not None else executed_goal_id,
+                            outcome=ExperienceOutcome.SUCCESS if execution_result.success else ExperienceOutcome.FAILURE,
+                            duration_seconds=execution_result.duration_seconds if hasattr(execution_result, "duration_seconds") else 0.0,
+                            successful_tools=successful_tools,
+                            failed_tools=failed_tools,
+                            failed_step_description=(
+                                execution_result.failed_step.description
+                                if execution_result.failed_step is not None
+                                else None
+                            ),
+                            error_message=(
+                                execution_result.last_result.error
+                                if execution_result.last_result and execution_result.last_result.error
+                                else None
+                            ),
+                            reflection_notes=f"Executed {execution_result.completed_steps}/{len(plan.steps)} steps."
+                        )
+                        self.experience_journal.record_entry(entry)
+                    except Exception:
+                        pass
 
                 # Recover only failed executions.
                 if not execution_result.success:

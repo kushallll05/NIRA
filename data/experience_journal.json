@@ -1,0 +1,18 @@
+[
+  {
+    "entry_id": "1e5a5fb2-326e-4f86-8933-ad6b1e9abc0a",
+    "goal_id": "3bc08a00-6f54-4dc5-910c-ae4ad81f1ce8",
+    "title": "Build Nira feature",
+    "outcome": "failure",
+    "duration_seconds": 0.0,
+    "plan_steps": [],
+    "successful_tools": [],
+    "failed_tools": [
+      ""
+    ],
+    "failed_step_description": "Understand the task",
+    "error_message": null,
+    "reflection_notes": "Executed 0/3 steps.",
+    "timestamp": "2026-11-23T17:18:58.673278+00:00"
+  }
+]

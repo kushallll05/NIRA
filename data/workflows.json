@@ -1,0 +1,76 @@
+[
+  {
+    "workflow_id": "c5641e9d-4dae-4348-ae82-f4236789c594",
+    "title": "Open Notepad and write",
+    "description": "Quick test flow",
+    "trigger_phrases": [
+      "open notepad"
+    ],
+    "parameters": [],
+    "steps": [
+      {
+        "step_id": "488bfe86-4e4e-43f7-be90-14618ff94e73",
+        "step_index": 1,
+        "description": "Launch application 'Notepad'",
+        "tool_name": "desktop.launch_app",
+        "tool_arguments": {
+          "app_name": "Notepad"
+        },
+        "condition": null
+      },
+      {
+        "step_id": "f62c26ea-7ac0-40b1-ac66-24530090f8f2",
+        "step_index": 2,
+        "description": "Type text into active window",
+        "tool_name": "desktop.type_text",
+        "tool_arguments": {
+          "text": "Sample text"
+        },
+        "condition": null
+      }
+    ],
+    "tags": [],
+    "created_at": "2026-11-23T17:18:28.921640+00:00",
+    "run_count": 0,
+    "success_count": 0,
+    "last_run": null,
+    "success_rate": 1.0
+  },
+  {
+    "workflow_id": "2d9b9b0f-ddb0-46a5-9a24-f511f9992511",
+    "title": "Open Notepad and write",
+    "description": "Quick test flow",
+    "trigger_phrases": [
+      "open notepad"
+    ],
+    "parameters": [],
+    "steps": [
+      {
+        "step_id": "072c4ee4-a4fa-4bb3-9066-2b18e5b89c16",
+        "step_index": 1,
+        "description": "Launch application 'Notepad'",
+        "tool_name": "desktop.launch_app",
+        "tool_arguments": {
+          "app_name": "Notepad"
+        },
+        "condition": null
+      },
+      {
+        "step_id": "8df6da19-a4f0-427d-be58-1f9433c42a08",
+        "step_index": 2,
+        "description": "Type text into active window",
+        "tool_name": "desktop.type_text",
+        "tool_arguments": {
+          "text": "Sample text"
+        },
+        "condition": null
+      }
+    ],
+    "tags": [],
+    "created_at": "2026-11-23T17:18:44.096013+00:00",
+    "run_count": 0,
+    "success_count": 0,
+    "last_run": null,
+    "success_rate": 1.0
+  }
+]

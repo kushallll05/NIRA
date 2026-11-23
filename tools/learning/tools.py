@@ -159,3 +159,184 @@ class RecheckKnowledgeTool(Tool):
                 error=f"Failed to recheck knowledge for '{topic}': {error}",
             )
 
+
+# --- Demonstration Learning & Experience Tools (Phase 11B) ---
+
+class RecordDemonstrationTool(Tool):
+    """Start or stop recording user demonstrations for workflow extraction."""
+
+    name = "learning.record_demonstration"
+    description = "Start or stop recording a user demonstration session to learn reusable workflows."
+    risk_level = "safe"
+
+    argument_schema = {
+        "action": "string",  # 'start' or 'stop'
+    }
+    optional_arguments = {"session_name"}
+
+    def __init__(self, recorder: Any) -> None:
+        self.recorder = recorder
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        action = str(arguments.get("action", "")).strip().lower()
+        session_name = arguments.get("session_name", "Demonstration Session")
+
+        if action == "start":
+            started = self.recorder.start_recording(session_name)
+            if started:
+                return ToolResult(
+                    success=True,
+                    tool_name=self.name,
+                    message=f"Started recording demonstration: '{session_name}'.",
+                    data={"recording": True, "session_name": session_name},
+                )
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Demonstration recording is already active.",
+            )
+
+        elif action == "stop":
+            actions = self.recorder.stop_recording()
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message=f"Stopped recording. Captured {len(actions)} action(s).",
+                data={"actions_count": len(actions), "actions": [a.to_dict() for a in actions]},
+            )
+
+        return ToolResult(
+            success=False,
+            tool_name=self.name,
+            error="Argument 'action' must be 'start' or 'stop'.",
+        )
+
+
+class ListWorkflowsTool(Tool):
+    """List learned workflows saved in NIRA's workflow repository."""
+
+    name = "learning.list_workflows"
+    description = "List all reusable workflows learned from user demonstrations."
+    risk_level = "safe"
+
+    argument_schema = {}
+    optional_arguments = set()
+
+    def __init__(self, store: Any) -> None:
+        self.store = store
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            workflows = self.store.list_workflows()
+            data = [w.to_dict() for w in workflows]
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message=f"Found {len(workflows)} learned workflow(s).",
+                data={"workflows": data, "count": len(workflows)},
+                verified=True,
+            )
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error=f"Failed to list workflows: {error}",
+            )
+
+
+class RunWorkflowTool(Tool):
+    """Execute a learned workflow by name or ID with optional parameters."""
+
+    name = "learning.run_workflow"
+    description = "Run a previously learned workflow with parameter adaptation."
+    risk_level = "controlled"
+
+    argument_schema = {
+        "workflow": "string",  # title or workflow_id
+    }
+    optional_arguments = {"parameters"}
+
+    def __init__(self, runner: Any, store: Any) -> None:
+        self.runner = runner
+        self.store = store
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        identifier = str(arguments.get("workflow", "")).strip()
+        params = arguments.get("parameters", {})
+
+        wf = self.store.get_workflow(identifier) or self.store.find_by_title(identifier) or self.store.find_by_trigger(identifier)
+        if wf is None:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error=f"Workflow '{identifier}' not found in library.",
+            )
+
+        try:
+            res = self.runner.run_workflow(wf, parameters=params)
+            return ToolResult(
+                success=res.success,
+                tool_name=self.name,
+                message=(
+                    f"Workflow '{wf.title}' executed successfully ({res.completed_steps}/{res.total_steps} steps)."
+                    if res.success
+                    else f"Workflow '{wf.title}' failed at step {res.failed_step_index}: {res.error}"
+                ),
+                data={
+                    "workflow_id": wf.workflow_id,
+                    "title": wf.title,
+                    "completed_steps": res.completed_steps,
+                    "total_steps": res.total_steps,
+                    "success": res.success,
+                },
+                verified=res.success,
+            )
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error=f"Failed to execute workflow '{wf.title}': {error}",
+            )
+
+
+class QueryExperienceTool(Tool):
+    """Query historical execution experience and tool reliability insights."""
+
+    name = "learning.query_experience"
+    description = "Check past execution results, tool reliability, and reflection notes for a task."
+    risk_level = "safe"
+
+    argument_schema = {
+        "query": "string",
+    }
+    optional_arguments = set()
+
+    def __init__(self, reflector: Any) -> None:
+        self.reflector = reflector
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        query = str(arguments.get("query", "")).strip()
+        if not query:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error="Argument 'query' must not be empty.",
+            )
+
+        try:
+            reflection = self.reflector.reflect_on_goal(query)
+            return ToolResult(
+                success=True,
+                tool_name=self.name,
+                message=reflection.get("notes", "Experience retrieved."),
+                data=reflection,
+                verified=True,
+            )
+        except Exception as error:
+            return ToolResult(
+                success=False,
+                tool_name=self.name,
+                error=f"Failed to query experience: {error}",
+            )
+
+

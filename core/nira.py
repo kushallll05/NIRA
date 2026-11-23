@@ -1,3 +1,5 @@
+from typing import Any
+
 from core.events.bus import EventBus
 from core.events.event import NiraEvent
 from core.events.types import (
@@ -359,6 +361,26 @@ class NiraCore:
         self.tool_registry.register(QueryKnowledgeTool(knowledge_base=self.knowledge_base))
         self.tool_registry.register(RecheckKnowledgeTool(learner=self.web_learner))
 
+        # Demonstration Learning & Experience (Phase 11B)
+        from learning.demonstration.recorder import DemonstrationRecorder
+        from learning.demonstration.extractor import WorkflowExtractor
+        from learning.demonstration.storage import WorkflowStore
+        from learning.demonstration.runner import WorkflowRunner
+        from learning.experience.journal import ExperienceJournal
+        from learning.experience.reflector import ExperienceReflector
+        from tools.learning.tools import (
+            RecordDemonstrationTool,
+            ListWorkflowsTool,
+            RunWorkflowTool,
+            QueryExperienceTool,
+        )
+
+        self.demonstration_recorder = DemonstrationRecorder()
+        self.workflow_extractor = WorkflowExtractor()
+        self.workflow_store = WorkflowStore()
+        self.experience_journal = ExperienceJournal()
+        self.experience_reflector = ExperienceReflector(journal=self.experience_journal)
+
         # Web Intelligence Tools
         self.tool_registry.register(WebSearchTool(search_engine=self.web_search_engine))
         self.tool_registry.register(WebOpenUrlTool(page_fetcher=self.web_page_fetcher, content_extractor=self.web_content_extractor))
@@ -371,6 +393,14 @@ class NiraCore:
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
         )
+        self.workflow_runner = WorkflowRunner(
+            tool_executor=self.tool_executor,
+            store=self.workflow_store,
+        )
+        self.tool_registry.register(RecordDemonstrationTool(recorder=self.demonstration_recorder))
+        self.tool_registry.register(ListWorkflowsTool(store=self.workflow_store))
+        self.tool_registry.register(RunWorkflowTool(runner=self.workflow_runner, store=self.workflow_store))
+        self.tool_registry.register(QueryExperienceTool(reflector=self.experience_reflector))
         self.tool_selector = ToolSelector(
             model=self.model,
             registry=self.tool_registry,
@@ -414,6 +444,7 @@ class NiraCore:
             evaluation_engine=self.evaluation_engine,
             recovery_engine=self.recovery_engine,
             initiative_engine=self.initiative_engine,
+            experience_journal=self.experience_journal,
         )
 
         self.guardian = NiraGuardian(
@@ -840,4 +871,54 @@ class NiraCore:
     def schedule_task(self, title: str, action: dict, **kwargs):
         """Schedule a proactive, delayed, or recurring task."""
         return self.initiative_engine.schedule_task(title, action, **kwargs)
+
+    # --- Demonstration Learning & Experience (Phase 11B) ---
+
+    def start_demonstration_recording(self, session_name: str = "Demonstration Session") -> bool:
+        """Start recording user actions for demonstration learning."""
+        return self.demonstration_recorder.start_recording(session_name)
+
+    def record_demonstration_action(self, action_type: str, target: str = "", value: Any = None, **kwargs) -> Any:
+        """Record an observed action during a demonstration session."""
+        return self.demonstration_recorder.record_action(action_type, target=target, value=value, **kwargs)
+
+    def stop_demonstration_and_save(
+        self,
+        title: str,
+        description: str = "",
+        trigger_phrases: list[str] | None = None,
+        parameter_names: list[str] | None = None,
+    ):
+        """Stop recording, extract workflow, and save to workflow store."""
+        actions = self.demonstration_recorder.stop_recording()
+        if not actions:
+            return None
+        workflow = self.workflow_extractor.extract_workflow(
+            actions=actions,
+            title=title,
+            description=description,
+            trigger_phrases=trigger_phrases,
+            parameter_names=parameter_names,
+        )
+        self.workflow_store.save_workflow(workflow)
+        return workflow
+
+    def list_workflows(self) -> list:
+        """List all saved demonstration workflows."""
+        return self.workflow_store.list_workflows()
+
+    def run_workflow(self, identifier: str, parameters: dict | None = None):
+        """Run a learned workflow with parameter adaptation."""
+        wf = (
+            self.workflow_store.get_workflow(identifier)
+            or self.workflow_store.find_by_title(identifier)
+            or self.workflow_store.find_by_trigger(identifier)
+        )
+        if wf is None:
+            return None
+        return self.workflow_runner.run_workflow(wf, parameters=parameters)
+
+    def query_experience(self, topic: str) -> dict:
+        """Query past experience and tool reliability reflections."""
+        return self.experience_reflector.reflect_on_goal(topic)
 
