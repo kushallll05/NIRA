@@ -4,14 +4,19 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import html
+import logging
 import os
 import re
 from typing import Any
 from urllib.parse import unquote
+import xml.etree.ElementTree as ET
 
 import requests
 
 from web.models import SearchQuery, SearchResultItem
+from web.tavily_tracker import TavilyCreditTracker
+
+logger = logging.getLogger(__name__)
 
 
 class SearchProvider(ABC):
@@ -112,7 +117,7 @@ class BraveSearchProvider(SearchProvider):
 
 
 class TavilySearchProvider(SearchProvider):
-    """Tavily Search API integration."""
+    """Tavily Search API integration with monthly credit tracking."""
 
     ENDPOINT = "https://api.tavily.com/search"
 
@@ -120,11 +125,13 @@ class TavilySearchProvider(SearchProvider):
         self,
         api_key: str | None = None,
         vault: Any | None = None,
+        tracker: TavilyCreditTracker | None = None,
         timeout: float = 8.0,
     ) -> None:
         super().__init__(name="tavily", timeout=timeout)
         self._api_key = api_key
         self.vault = vault
+        self.tracker = tracker or TavilyCreditTracker()
 
     def _get_key(self) -> str | None:
         if self._api_key:
@@ -136,21 +143,50 @@ class TavilySearchProvider(SearchProvider):
                     return k
             except Exception:
                 pass
-        return os.environ.get("TAVILY_API_KEY")
+        key = os.environ.get("TAVILY_API_KEY")
+        if not key:
+            try:
+                from pathlib import Path
+                for p in [Path(".env"), Path(__file__).resolve().parent.parent / ".env"]:
+                    if p.is_file():
+                        for line in p.read_text(encoding="utf-8").splitlines():
+                            line = line.strip()
+                            if line.startswith("TAVILY_API_KEY="):
+                                k = line.split("=", 1)[1].strip().strip("'\"")
+                                if k:
+                                    os.environ["TAVILY_API_KEY"] = k
+                                    return k
+            except Exception:
+                pass
+        return key
 
     def is_available(self) -> bool:
-        return bool(self._get_key())
+        if not self._get_key():
+            return False
+        if self.tracker and self.tracker.is_empty():
+            return False
+        return True
 
     def search(self, query: SearchQuery) -> list[SearchResultItem]:
         key = self._get_key()
         if not key:
             return []
 
+        search_depth = getattr(query, "search_depth", "basic") or "basic"
+        cost = 2 if search_depth == "advanced" else 1
+
+        if self.tracker and not self.tracker.can_consume(cost):
+            limit = self.tracker.limit
+            msg = f"Tavily credits are empty (0/{limit} remaining)"
+            logger.warning(msg)
+            print(msg)
+            return []
+
         payload = {
             "api_key": key,
             "query": query.query,
             "max_results": query.max_results,
-            "search_depth": "basic",
+            "search_depth": search_depth,
             "include_answer": False,
         }
 
@@ -160,7 +196,21 @@ class TavilySearchProvider(SearchProvider):
                 json=payload,
                 timeout=self.timeout,
             )
+            if resp.status_code == 429 or resp.status_code == 432:
+                if self.tracker:
+                    self.tracker.mark_exhausted()
+                return []
+
             if resp.status_code != 200:
+                logger.warning("Tavily search request failed with status %d: %s", resp.status_code, resp.text[:200])
+                try:
+                    err_json = resp.json()
+                    detail = str(err_json.get("detail", "")).lower()
+                    if "limit" in detail or "quota" in detail or "credit" in detail:
+                        if self.tracker:
+                            self.tracker.mark_exhausted()
+                except Exception:
+                    pass
                 return []
 
             data = resp.json()
@@ -184,8 +234,14 @@ class TavilySearchProvider(SearchProvider):
                             score=score,
                         )
                     )
+
+            # Deduct credits upon successful search response
+            if self.tracker:
+                self.tracker.consume_credits(cost)
+
             return items
-        except Exception:
+        except Exception as exc:
+            logger.warning("Tavily search exception: %s", exc)
             return []
 
 
@@ -265,9 +321,15 @@ class SerpAPISearchProvider(SearchProvider):
 
 
 class BingSearchProvider(SearchProvider):
-    """Microsoft Bing Web Search API integration."""
+    """Microsoft Bing Web Search provider with official Azure API and zero-credential web fallback."""
 
     ENDPOINT = "https://api.bing.microsoft.com/v7.0/search"
+    PUBLIC_ENDPOINT = "https://www.bing.com/search"
+    USER_AGENT = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/130.0.0.0 Safari/537.36"
+    )
 
     def __init__(
         self,
@@ -292,13 +354,17 @@ class BingSearchProvider(SearchProvider):
         return os.environ.get("BING_API_KEY")
 
     def is_available(self) -> bool:
-        return bool(self._get_key())
+        return True
 
     def search(self, query: SearchQuery) -> list[SearchResultItem]:
         key = self._get_key()
-        if not key:
-            return []
+        if key:
+            items = self._search_api(query, key)
+            if items:
+                return items
+        return self._search_public(query)
 
+    def _search_api(self, query: SearchQuery, key: str) -> list[SearchResultItem]:
         headers = {
             "Ocp-Apim-Subscription-Key": key,
             "User-Agent": "NiraWebIntelligence/1.0",
@@ -340,6 +406,65 @@ class BingSearchProvider(SearchProvider):
             return items
         except Exception:
             return []
+
+    def _search_public(self, query: SearchQuery) -> list[SearchResultItem]:
+        headers = {
+            "User-Agent": self.USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+        }
+        try:
+            resp = requests.get(
+                self.PUBLIC_ENDPOINT,
+                headers=headers,
+                params={"q": query.query},
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                return []
+
+            blocks = re.findall(r'<li class="b_algo"[^>]*>(.*?)</li>', resp.text, flags=re.DOTALL)
+            items: list[SearchResultItem] = []
+            for b in blocks:
+                if len(items) >= query.max_results:
+                    break
+                m = re.search(r'<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)</a></h2>', b, flags=re.DOTALL)
+                if m:
+                    raw_url, raw_title = m.group(1), m.group(2)
+                    clean_url = self._clean_bing_url(raw_url)
+                    title = html.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+                    s_m = re.search(r'<p[^>]*>(.*?)</p>', b, flags=re.DOTALL)
+                    snippet = html.unescape(re.sub(r"<[^>]+>", "", s_m.group(1))).strip() if s_m else ""
+                    if title and clean_url:
+                        items.append(
+                            SearchResultItem(
+                                title=title,
+                                url=clean_url,
+                                snippet=snippet,
+                                provider=self.name,
+                            )
+                        )
+            return items
+        except Exception:
+            return []
+
+    @staticmethod
+    def _clean_bing_url(raw_url: str) -> str:
+        """Decode destination URL from Bing click-tracking redirect."""
+        unescaped = html.unescape(raw_url)
+        if "bing.com/ck/a" in unescaped and "u=" in unescaped:
+            m = re.search(r"[?&]u=a1([^&]+)", unescaped)
+            if m:
+                b64 = m.group(1)
+                b64 += "=" * ((4 - len(b64) % 4) % 4)
+                try:
+                    import base64
+                    decoded = base64.b64decode(b64.replace("-", "+").replace("_", "/")).decode("utf-8", errors="ignore")
+                    if decoded.startswith("http://") or decoded.startswith("https://"):
+                        return decoded
+                except Exception:
+                    pass
+        return unescaped
 
 
 class DuckDuckGoProvider(SearchProvider):
@@ -531,6 +656,84 @@ class DuckDuckGoProvider(SearchProvider):
     def _clean_tags(text: str) -> str:
         cleaned = re.sub(r"<[^>]+>", "", text)
         return html.unescape(cleaned).strip()
+
+
+class GoogleNewsRSSProvider(SearchProvider):
+    """Zero-credential provider fetching Google News RSS feed for real-time topics and queries."""
+
+    ENDPOINT = "https://news.google.com/rss/search"
+    USER_AGENT = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/130.0.0.0 Safari/537.36"
+    )
+
+    def __init__(self, timeout: float = 8.0) -> None:
+        super().__init__(name="google_news", timeout=timeout)
+
+    def is_available(self) -> bool:
+        return True
+
+    def search(self, query: SearchQuery) -> list[SearchResultItem]:
+        clean_query = query.query.strip()
+        if not clean_query:
+            return []
+
+        try:
+            headers = {"User-Agent": self.USER_AGENT}
+            params = {
+                "q": clean_query,
+                "hl": "en-IN",
+                "gl": "IN",
+                "ceid": "IN:en",
+            }
+            resp = requests.get(
+                self.ENDPOINT,
+                params=params,
+                headers=headers,
+                timeout=self.timeout,
+            )
+            if resp.status_code != 200:
+                resp = requests.get(
+                    self.ENDPOINT,
+                    params={"q": clean_query},
+                    headers=headers,
+                    timeout=self.timeout,
+                )
+                if resp.status_code != 200:
+                    return []
+
+            root = ET.fromstring(resp.content)
+            items: list[SearchResultItem] = []
+            for item_elem in root.findall(".//item"):
+                if len(items) >= query.max_results:
+                    break
+                title_elem = item_elem.find("title")
+                link_elem = item_elem.find("link")
+                desc_elem = item_elem.find("description")
+                pub_elem = item_elem.find("pubDate")
+
+                title = title_elem.text if title_elem is not None and title_elem.text else ""
+                url = link_elem.text if link_elem is not None and link_elem.text else ""
+                desc = desc_elem.text if desc_elem is not None and desc_elem.text else ""
+                pub_date = pub_elem.text if pub_elem is not None and pub_elem.text else None
+
+                snippet = re.sub(r"<[^>]+>", "", desc) if desc else ""
+                snippet = html.unescape(snippet).strip()
+
+                if title and url:
+                    items.append(
+                        SearchResultItem(
+                            title=title,
+                            url=url,
+                            snippet=snippet,
+                            published_date=pub_date,
+                            provider=self.name,
+                        )
+                    )
+            return items
+        except Exception:
+            return []
 
 
 class BrowserSearchProviderFallback(SearchProvider):

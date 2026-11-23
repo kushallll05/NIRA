@@ -13,6 +13,7 @@ from web.search_providers import (
     BraveSearchProvider,
     BrowserSearchProviderFallback,
     DuckDuckGoProvider,
+    GoogleNewsRSSProvider,
     SearchProvider,
     SerpAPISearchProvider,
     TavilySearchProvider,
@@ -35,11 +36,12 @@ class WebSearchEngine:
         if providers is not None:
             self.providers = providers
         else:
-            # Default provider cascade: API providers if keys present, then DuckDuckGo, then browser fallback
+            # Default provider cascade: Tavily first (when key and credits exist), then other API providers, then zero-cred fallbacks
             self.providers = [
-                BraveSearchProvider(vault=vault),
                 TavilySearchProvider(vault=vault),
+                BraveSearchProvider(vault=vault),
                 SerpAPISearchProvider(vault=vault),
+                GoogleNewsRSSProvider(),
                 BingSearchProvider(vault=vault),
                 DuckDuckGoProvider(),
                 BrowserSearchProviderFallback(browser_controller=browser_controller),

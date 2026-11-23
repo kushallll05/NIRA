@@ -506,6 +506,38 @@ class CognitiveEngine:
             # 3. Not found
             return f"I don't have a saved {target} password in memory or the Secure Vault. You can save one by saying 'save {target} password as <value>'."
 
+        # Tavily credit / quota / balance query
+        tavily_credit_pattern = re.compile(
+            r"(?:"
+            r"(?:how\s+(?:many|much)\s+)?tavily\s+(?:credits?|balance|quota)(?:\s+(?:is|are)?\s*(?:left|remaining|with\s+me|\?)+)*"
+            r"|"
+            r"(?:whats?|what\s+is|show|check|get|tell\s+me)\s+(?:my\s+|the\s+)?tavily\s+(?:credits?|balance|quota)"
+            r"|"
+            r"tavily\s+(?:credits?|balance|quota)"
+            r"|"
+            r"how\s+(?:many|much)\s+credits?\s+(?:do\s+i\s+have\s+)?(?:left|remaining)\s+(?:on|in|with|for)\s+tavily"
+            r")",
+            re.IGNORECASE,
+        )
+        if tavily_credit_pattern.search(cleaned_input):
+            try:
+                from web.tavily_tracker import TavilyCreditTracker
+                tracker = TavilyCreditTracker()
+                remaining = tracker.get_remaining_credits()
+                limit = tracker.limit
+                used = tracker.used
+                month = tracker.load_data().get("month", tracker.current_month_key())
+                if remaining <= 0:
+                    return (
+                        f"You have 0 Tavily credits remaining ({used}/{limit} used for {month}). "
+                        "Searches will automatically fall back to Google News and Bing until the monthly reset."
+                    )
+                return (
+                    f"You have {remaining} Tavily credits left ({used} used / {limit} monthly limit for {month})."
+                )
+            except Exception:
+                return "Unable to check Tavily credit tracker right now."
+
         text = user_input.strip().lower()
         normalized = text.replace("'", "").replace("?", "").strip()
 

@@ -26,12 +26,14 @@ from web.search_providers import (
     BraveSearchProvider,
     BrowserSearchProviderFallback,
     DuckDuckGoProvider,
+    GoogleNewsRSSProvider,
     SearchProvider,
     SerpAPISearchProvider,
     TavilySearchProvider,
 )
 from web.source_verifier import SourceVerifier
 from web.summarizer import GroundedSummarizer
+from web.tavily_tracker import TavilyCreditTracker
 
 __all__ = [
     "BingSearchProvider",
@@ -44,6 +46,7 @@ __all__ = [
     "DuckDuckGoProvider",
     "ExtractedArticle",
     "FetchedPage",
+    "GoogleNewsRSSProvider",
     "GroundedSummarizer",
     "PageFetcher",
     "RelevanceRanker",
@@ -53,6 +56,7 @@ __all__ = [
     "SearchResultItem",
     "SerpAPISearchProvider",
     "SourceVerifier",
+    "TavilyCreditTracker",
     "TavilySearchProvider",
     "VerifiedClaim",
     "WebCache",

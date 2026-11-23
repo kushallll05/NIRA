@@ -10,6 +10,7 @@ from web.search_providers import (
     BingSearchProvider,
     BraveSearchProvider,
     DuckDuckGoProvider,
+    GoogleNewsRSSProvider,
     SerpAPISearchProvider,
     TavilySearchProvider,
 )
@@ -200,4 +201,60 @@ def test_search_engine_cascade_and_failover():
     cached = engine.cache.get_search("nvidia news")
     assert cached is not None
     assert len(cached) == 1
+
+
+@patch("web.search_providers.requests.get")
+def test_google_news_rss_provider(mock_get):
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.content = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0">
+      <channel>
+        <title>Google News</title>
+        <item>
+          <title>Tomato prices hit record in Karnataka</title>
+          <link>https://news.google.com/articles/123</link>
+          <description>&lt;p&gt;Tomato prices reached Rs 100/kg in markets.&lt;/p&gt;</description>
+          <pubDate>Mon, 23 Nov 2026 12:00:00 GMT</pubDate>
+        </item>
+      </channel>
+    </rss>
+    """
+    mock_get.return_value = mock_resp
+
+    provider = GoogleNewsRSSProvider()
+    assert provider.is_available() is True
+
+    results = provider.search(SearchQuery(query="price of tomato"))
+    assert len(results) == 1
+    assert results[0].title == "Tomato prices hit record in Karnataka"
+    assert results[0].url == "https://news.google.com/articles/123"
+    assert "Tomato prices reached Rs 100/kg" in results[0].snippet
+    assert results[0].provider == "google_news"
+
+
+@patch("web.search_providers.requests.get")
+def test_bing_public_fallback(mock_get):
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.text = """
+    <html><body>
+    <li class="b_algo">
+      <h2><a href="https://example.com/item1">Example Result Title</a></h2>
+      <p>This is an example snippet text from public Bing search.</p>
+    </li>
+    </body></html>
+    """
+    mock_get.return_value = mock_resp
+
+    provider = BingSearchProvider()  # no api_key
+    assert provider.is_available() is True
+
+    results = provider.search(SearchQuery(query="test query"))
+    assert len(results) == 1
+    assert results[0].title == "Example Result Title"
+    assert results[0].url == "https://example.com/item1"
+    assert "example snippet text" in results[0].snippet
+    assert results[0].provider == "bing"
+
 

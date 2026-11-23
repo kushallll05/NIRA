@@ -16,6 +16,7 @@ class SearchQuery:
     intent: str = "general"
     time_range: str | None = None
     max_results: int = 5
+    search_depth: str = "basic"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -23,6 +24,7 @@ class SearchQuery:
             "intent": self.intent,
             "time_range": self.time_range,
             "max_results": self.max_results,
+            "search_depth": self.search_depth,
         }
 
 

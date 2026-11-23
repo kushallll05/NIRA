@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import html
 import re
 from urllib.parse import unquote
+import xml.etree.ElementTree as ET
 
 import requests
 
@@ -91,6 +92,56 @@ class WebSearcher:
                 results = self._parse_duckduckgo_json(response.json(), max_results=max_results)
                 if results:
                     return results
+        except Exception:
+            pass
+
+        # 4. Quaternary fallback: Google News RSS endpoint
+        try:
+            response = self.session.get(
+                "https://news.google.com/rss/search",
+                params={"q": clean_query},
+                timeout=self.timeout,
+            )
+            if response.status_code == 200:
+                root = ET.fromstring(response.content)
+                rss_items: list[SearchResult] = []
+                for item in root.findall(".//item")[:max_results]:
+                    t_elem = item.find("title")
+                    l_elem = item.find("link")
+                    d_elem = item.find("description")
+                    title = t_elem.text if t_elem is not None and t_elem.text else ""
+                    link = l_elem.text if l_elem is not None and l_elem.text else ""
+                    desc = d_elem.text if d_elem is not None and d_elem.text else ""
+                    desc = re.sub(r"<[^>]+>", "", desc)
+                    desc = html.unescape(desc).strip()
+                    if title and link:
+                        rss_items.append(SearchResult(title=title, url=link, snippet=desc))
+                if rss_items:
+                    return rss_items
+        except Exception:
+            pass
+
+        # 5. Quinary fallback: Bing public search
+        try:
+            response = self.session.get(
+                "https://www.bing.com/search",
+                params={"q": clean_query},
+                timeout=self.timeout,
+            )
+            if response.status_code == 200:
+                blocks = re.findall(r'<li class="b_algo"[^>]*>(.*?)</li>', response.text, flags=re.DOTALL)
+                bing_items: list[SearchResult] = []
+                for b in blocks[:max_results]:
+                    m = re.search(r'<h2><a[^>]*href="([^"]+)"[^>]*>(.*?)</a></h2>', b, flags=re.DOTALL)
+                    if m:
+                        raw_url, raw_title = m.group(1), m.group(2)
+                        t = html.unescape(re.sub(r"<[^>]+>", "", raw_title)).strip()
+                        s_m = re.search(r'<p[^>]*>(.*?)</p>', b, flags=re.DOTALL)
+                        snip = html.unescape(re.sub(r"<[^>]+>", "", s_m.group(1))).strip() if s_m else ""
+                        if t and raw_url:
+                            bing_items.append(SearchResult(title=t, url=raw_url, snippet=snip))
+                if bing_items:
+                    return bing_items
         except Exception:
             pass
 
