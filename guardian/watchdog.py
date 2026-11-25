@@ -12,6 +12,7 @@ from guardian.integrity.checker import IntegrityChecker
 from guardian.recovery.coordinator import RecoveryAction, RecoveryCoordinator, RecoveryDecision
 from guardian.recovery.restart import RecoveryHandler
 from guardian.repair.manager import SelfRepairManager
+from guardian.updater import UpdateManager
 
 
 if TYPE_CHECKING:
@@ -27,6 +28,8 @@ class NiraGuardian:
         heartbeat_timeout: float = 10.0,
         check_interval: float = 2.0,
         protected_files: dict[str, str] | None = None,
+        safe_mode: bool = False,
+        safe_mode_reason: str = "",
     ) -> None:
         self._runtime = runtime
         self._events = events
@@ -35,6 +38,7 @@ class NiraGuardian:
         self._coordinator = RecoveryCoordinator()
         self._repair_manager = SelfRepairManager()
         self._evolution_guard = EvolutionGuard()
+        self._updater = UpdateManager(evolution_guard=self._evolution_guard)
         self._trust_boundary = TrustBoundary()
         self._monitor = HealthMonitor(
             timeout=heartbeat_timeout,
@@ -43,6 +47,8 @@ class NiraGuardian:
         )
         self._checker = IntegrityChecker(runtime=runtime, protected_files=protected_files)
         self._running = False
+        self._safe_mode = safe_mode
+        self._safe_mode_reason = safe_mode_reason if safe_mode else ""
 
     @property
     def is_healthy(self) -> bool:
@@ -73,8 +79,47 @@ class NiraGuardian:
         return self._evolution_guard
 
     @property
+    def updater(self) -> UpdateManager:
+        return self._updater
+
+    @property
     def trust_boundary(self) -> TrustBoundary:
         return self._trust_boundary
+
+    @property
+    def safe_mode(self) -> bool:
+        return self._safe_mode
+
+    @property
+    def safe_mode_reason(self) -> str:
+        return self._safe_mode_reason
+
+    def enter_safe_mode(self, reason: str = "Guardian entered safe mode.") -> None:
+        """Switch Guardian into safe mode, restricting autonomous/evolution actions."""
+        self._safe_mode = True
+        self._safe_mode_reason = reason
+        if self._events is not None:
+            from core.events.event import NiraEvent
+            self._events.publish(
+                NiraEvent(
+                    name="guardian.safe_mode",
+                    data={"active": True, "reason": reason},
+                )
+            )
+        print(f"[Guardian] SAFE MODE — {reason}")
+
+    def exit_safe_mode(self) -> None:
+        """Exit safe mode when normal operation is restored."""
+        self._safe_mode = False
+        self._safe_mode_reason = ""
+        if self._events is not None:
+            from core.events.event import NiraEvent
+            self._events.publish(
+                NiraEvent(
+                    name="guardian.safe_mode",
+                    data={"active": False, "reason": ""},
+                )
+            )
 
     def start(self) -> None:
         if self._running:

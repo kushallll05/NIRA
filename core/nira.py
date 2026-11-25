@@ -1,3 +1,4 @@
+import sys
 from typing import Any
 
 from core.events.bus import EventBus
@@ -137,8 +138,15 @@ class NiraCore:
         self,
         model: LanguageModel | None = None,
         memory_store: MemoryStore | None = None,
+        safe_mode: bool | None = None,
     ) -> None:
         self._load_dotenv_if_present()
+        if safe_mode is None:
+            safe_mode = (
+                "--safe-mode" in sys.argv
+                or os.getenv("NIRA_SAFE_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+            )
+        self.safe_mode = bool(safe_mode)
         self.identity = NiraIdentity()
         self.events = EventBus()
         self.vault = SecureVault(events=self.events)
@@ -426,14 +434,19 @@ class NiraCore:
             planner=self.planner,
         )
 
-        # Initiative Engine (Phase 10)
+        # Initiative Engine (Phase 10) — disabled in safe mode
         from autonomy.controller import AutonomyController, AutonomyLevel
         from autonomy.initiative.engine import InitiativeEngine
 
-        self.autonomy_controller = AutonomyController(AutonomyLevel.AUTONOMOUS)
-        self.initiative_engine = InitiativeEngine(
-            controller=self.autonomy_controller,
-            events=self.events,
+        autonomy_level = AutonomyLevel.MANUAL if self.safe_mode else AutonomyLevel.AUTONOMOUS
+        self.autonomy_controller = AutonomyController(autonomy_level)
+        self.initiative_engine = (
+            None
+            if self.safe_mode
+            else InitiativeEngine(
+                controller=self.autonomy_controller,
+                events=self.events,
+            )
         )
 
         # Runtime
@@ -450,6 +463,8 @@ class NiraCore:
         self.guardian = NiraGuardian(
             runtime=self.runtime,
             events=self.events,
+            safe_mode=self.safe_mode,
+            safe_mode_reason="Started in safe mode" if self.safe_mode else "",
         )
         perm_file = Path("config/permissions.json")
         if perm_file.is_file():
@@ -537,6 +552,8 @@ class NiraCore:
             "is_healthy": self.guardian.is_healthy,
             "emergency_stop_triggered": self.guardian.emergency_stop_triggered,
             "stop_reason": self.guardian.stop_reason,
+            "safe_mode": self.guardian.safe_mode,
+            "safe_mode_reason": self.guardian.safe_mode_reason,
             "seconds_since_heartbeat": (
                 self.guardian._monitor.seconds_since_heartbeat
             ),
