@@ -72,6 +72,7 @@ class GuardianSupervisor:
         """Launch the supervised Nira process."""
         cmd = list(self.config.command)
         env = os.environ.copy()
+        env["NIRA_HEARTBEAT_FILE"] = str(self.config.heartbeat_file)
         if safe_mode:
             self._in_safe_mode = True
             if self.config.safe_mode_flag not in cmd:

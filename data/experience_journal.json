@@ -659,5 +659,37 @@
     "error_message": "Page.title: Target page, context or browser has been closed",
     "reflection_notes": "Executed 1/7 steps.",
     "timestamp": "2026-11-23T17:43:25.735778+00:00"
+  },
+  {
+    "entry_id": "9f5d4e10-01a0-410b-9f3c-f66395ae87d9",
+    "goal_id": "e7ce860d-6364-45d0-bc17-0ca3267459ff",
+    "title": "Build Nira feature",
+    "outcome": "failure",
+    "duration_seconds": 0.0,
+    "plan_steps": [],
+    "successful_tools": [],
+    "failed_tools": [
+      ""
+    ],
+    "failed_step_description": "Understand the task",
+    "error_message": null,
+    "reflection_notes": "Executed 0/3 steps.",
+    "timestamp": "2026-11-25T18:28:45.555577+00:00"
+  },
+  {
+    "entry_id": "ee122208-8908-4ba5-883e-fb997d71fefe",
+    "goal_id": "448ba859-fd1f-466e-92c9-8078a08185b1",
+    "title": "Build Nira feature",
+    "outcome": "failure",
+    "duration_seconds": 0.0,
+    "plan_steps": [],
+    "successful_tools": [],
+    "failed_tools": [
+      ""
+    ],
+    "failed_step_description": "Understand the task",
+    "error_message": null,
+    "reflection_notes": "Executed 0/3 steps.",
+    "timestamp": "2026-11-25T18:29:07.219618+00:00"
   }
 ]

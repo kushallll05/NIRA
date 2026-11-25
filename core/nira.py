@@ -470,6 +470,7 @@ class NiraCore:
         if perm_file.is_file():
             self.guardian.checker.register_baseline(perm_file)
         self.tool_executor.emergency_stop_check = lambda: self.guardian.emergency_stop_triggered
+        self.tool_executor.safe_mode_check = lambda: self.guardian.safe_mode
         self.tool_executor.events = self.events
 
     def _handle_execution_completed(self, event: NiraEvent) -> None:

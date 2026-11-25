@@ -28,6 +28,7 @@ class ToolExecutor:
         authorization: AuthorizationEngine | None = None,
         approval_manager: ApprovalManager | None = None,
         emergency_stop_check: Callable[[], bool] | None = None,
+        safe_mode_check: Callable[[], bool] | None = None,
         audit_logger: AuditLogger | None = None,
         events: Any | None = None,
     ) -> None:
@@ -43,6 +44,7 @@ class ToolExecutor:
             else ApprovalManager()
         )
         self.emergency_stop_check = emergency_stop_check
+        self.safe_mode_check = safe_mode_check
         self.audit_logger = audit_logger or AuditLogger()
         self.events = events
         self._pending_actions: dict[str, Action] = {}
@@ -51,6 +53,12 @@ class ToolExecutor:
         return bool(
             self.emergency_stop_check
             and self.emergency_stop_check()
+        )
+
+    def is_safe_mode(self) -> bool:
+        return bool(
+            self.safe_mode_check
+            and self.safe_mode_check()
         )
 
     def _emit(self, event_name: str, data: dict[str, Any]) -> None:
@@ -135,6 +143,21 @@ class ToolExecutor:
                 success=False,
                 tool_name=tool_name,
                 error=f"Unknown tool: {tool_name}",
+            )
+
+        risk_level = str(getattr(tool, "risk_level", "safe")).lower()
+        if self.is_safe_mode() and risk_level != "safe":
+            self.audit_logger.log(
+                event_type="security.safe_mode_blocked",
+                component="ToolExecutor",
+                risk_level=risk_level,
+                data={"tool_name": tool_name, "arguments": arguments},
+            )
+            return ToolResult(
+                success=False,
+                tool_name=tool_name,
+                error="Execution blocked: safe mode is active (only safe tools are permitted).",
+                data={"authorization_status": "safe_mode_blocked"},
             )
 
         decision = self.authorization.authorize(tool)

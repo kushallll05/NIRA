@@ -22,12 +22,25 @@ class GuardianUIBridge:
                 "is_healthy": guardian.is_healthy,
                 "emergency_stop_triggered": guardian.emergency_stop_triggered,
                 "stop_reason": guardian.stop_reason,
+                "safe_mode": guardian.safe_mode,
+                "safe_mode_reason": guardian.safe_mode_reason,
             },
             "integrity": {
                 "healthy": report.healthy,
                 "checks": report.checks,
                 "issues": report.issues,
             },
+            "recent_updates": [
+                {
+                    "update_id": u.update_id,
+                    "description": u.description,
+                    "status": u.status,
+                    "tests_passed": u.tests_passed,
+                    "health_check_passed": u.health_check_passed,
+                    "timestamp": u.timestamp,
+                }
+                for u in guardian.updater.list_records()[-10:]
+            ],
             "pending_approvals_count": len(pending),
             "pending_approvals": pending,
             "recent_audit_records": recent_audits,

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+from time import monotonic
 from typing import TYPE_CHECKING
 
 from core.events.types import RUNTIME_TICK
@@ -30,6 +33,7 @@ class NiraGuardian:
         protected_files: dict[str, str] | None = None,
         safe_mode: bool = False,
         safe_mode_reason: str = "",
+        heartbeat_file: str | Path | None = None,
     ) -> None:
         self._runtime = runtime
         self._events = events
@@ -49,6 +53,11 @@ class NiraGuardian:
         self._running = False
         self._safe_mode = safe_mode
         self._safe_mode_reason = safe_mode_reason if safe_mode else ""
+        hb_env = os.getenv("NIRA_HEARTBEAT_FILE", "").strip()
+        self._heartbeat_file: Path | None = (
+            Path(heartbeat_file) if heartbeat_file else (Path(hb_env) if hb_env else None)
+        )
+        self._last_hb_write: float = 0.0
 
     @property
     def is_healthy(self) -> bool:
@@ -150,6 +159,12 @@ class NiraGuardian:
 
     def _on_runtime_tick(self, event) -> None:
         self._monitor.record_heartbeat()
+        if self._heartbeat_file is not None:
+            now = monotonic()
+            if (now - self._last_hb_write) >= 1.0:
+                from guardian.supervisor import write_heartbeat
+                write_heartbeat(self._heartbeat_file)
+                self._last_hb_write = now
         report = self._checker.check()
         if not report.healthy:
             reason = "; ".join(report.issues) or "Integrity check failed."

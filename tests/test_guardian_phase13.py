@@ -187,3 +187,39 @@ def test_write_heartbeat_creates_valid_json(tmp_path):
     assert "pid" in data and isinstance(data["pid"], int)
     assert "timestamp" in data and isinstance(data["timestamp"], float)
 
+
+def test_safe_mode_blocks_non_safe_tools_in_executor(tmp_path):
+    store = MemoryStore(database_path=str(tmp_path / "mem.db"))
+    core = NiraCore(model=DummyModel(), memory_store=store, safe_mode=True)
+
+    # Pick a controlled/sensitive tool from registry (e.g. write_file or run_command if present)
+    non_safe_tool = None
+    for tool in core.tool_registry.list_tools():
+        if getattr(tool, "risk_level", "safe") != "safe":
+            non_safe_tool = tool.name
+            break
+
+    assert non_safe_tool is not None
+    res = core.tool_executor.execute(non_safe_tool, {})
+    assert res.success is False
+    assert "safe mode" in res.error.lower()
+    assert res.data.get("authorization_status") == "safe_mode_blocked"
+
+
+def test_guardian_tick_writes_external_heartbeat_and_ui_dashboard(tmp_path):
+    from core.events.event import NiraEvent
+    from core.events.types import RUNTIME_TICK
+
+    hb_file = tmp_path / "ext_hb.json"
+    store = MemoryStore(database_path=str(tmp_path / "mem.db"))
+    core = NiraCore(model=DummyModel(), memory_store=store, safe_mode=True)
+    core.guardian._heartbeat_file = hb_file
+
+    core.guardian._on_runtime_tick(NiraEvent(name=RUNTIME_TICK, data={}))
+    assert hb_file.is_file()
+
+    dash = core.get_security_dashboard()
+    assert dash["health"]["safe_mode"] is True
+    assert "recent_updates" in dash
+
+
