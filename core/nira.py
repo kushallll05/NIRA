@@ -473,6 +473,17 @@ class NiraCore:
         self.tool_executor.safe_mode_check = lambda: self.guardian.safe_mode
         self.tool_executor.events = self.events
 
+        # Evolution Engine (Phase 14)
+        from evolution.engine import EvolutionEngine
+
+        self.evolution_engine = EvolutionEngine(
+            evolution_guard=self.guardian.evolution_guard,
+            update_manager=self.guardian.updater,
+            model=self.model,
+            safe_mode_check=lambda: self.guardian.safe_mode,
+            emergency_stop_check=lambda: self.guardian.emergency_stop_triggered,
+        )
+
     def _handle_execution_completed(self, event: NiraEvent) -> None:
         """Store execution results and notify waiting chat workers."""
 
