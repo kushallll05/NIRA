@@ -41,7 +41,9 @@ class BrowserFallbackFetcher:
             html_content = ""
             if hasattr(self.browser_controller, "get_html_content"):
                 try:
-                    html_content = self.browser_controller.get_html_content()
+                    candidate = self.browser_controller.get_html_content()
+                    if isinstance(candidate, str) and candidate:
+                        html_content = candidate
                 except Exception:
                     pass
 

@@ -1,0 +1,29 @@
+# Core UI
+PyQt6==6.11.0
+
+# Networking & Browser Automation
+requests==2.34.2
+playwright==1.63.0
+
+# Voice & Audio Processing
+edge-tts==7.3.1
+faster-whisper==1.2.1
+pyttsx3==2.99
+pygame==2.6.1
+sounddevice==0.5.6
+imageio-ffmpeg==0.6.0
+numpy==2.4.6
+scipy==1.17.1
+
+# Windows Desktop & Crypto APIs
+pywin32==312
+
+# Testing
+pytest==9.1.1
+
+# Optional Document Parsing (used if installed)
+# PyMuPDF
+# pypdf
+# python-docx
+# openpyxl
+
