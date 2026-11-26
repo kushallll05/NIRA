@@ -219,14 +219,18 @@ class NiraChatWindow(QWidget):
         container_layout.addWidget(header)
 
         # System information strip
-        model_name = getattr(self.bridge.core.model, "local_model", None)
+        core = getattr(self.bridge, "core", None)
+        model_name = getattr(getattr(core, "model", None), "local_model", None)
         model_name = getattr(model_name, "model_name", None)
-
         if model_name is None:
-            model_name = getattr(self.bridge.core.model, "model_name", "UNKNOWN")
+            model_name = getattr(getattr(core, "model", None), "model_name", "UNKNOWN")
+
+        sys_version = getattr(getattr(core, "identity", None), "version", "001")
+        safe_mode = bool(getattr(getattr(core, "guardian", None), "safe_mode", False))
+        mode_badge = "     SAFE MODE" if safe_mode else ""
 
         info_bar = QLabel(
-            f"  SYSTEM / 001     MODEL / {model_name.upper()}"
+            f"  SYSTEM / {sys_version}     MODEL / {model_name.upper()}{mode_badge}"
         )
         info_bar.setFixedHeight(30)
         info_bar.setStyleSheet(
@@ -407,6 +411,25 @@ class NiraChatWindow(QWidget):
             "Neural bridge initialized. Local model ready."
         )
         self.load_conversation_history()
+        self.input_field.setFocus()
+
+    @staticmethod
+    def _format_html_links(text: str) -> str:
+        """Escape HTML, preserve line breaks, and highlight clickable HTTP/HTTPS URLs."""
+        escaped = escape(str(text)).replace("\n", "<br/>")
+        if "http://" not in escaped and "https://" not in escaped:
+            return escaped
+        return re.sub(
+            r"(https?://[^\s<>\"'\)]+)",
+            r'<a href="\1" style="color:#C6FF00; text-decoration:underline;">\1</a>',
+            escaped,
+        )
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            return
+        super().keyPressEvent(event)
 
     def scroll_to_bottom(self):
         scrollbar = self.chat_display.verticalScrollBar()
@@ -509,20 +532,15 @@ class NiraChatWindow(QWidget):
             return
         self._rendered_messages.add(msg_key)
         if "http://" in content or "https://" in content:
-            escaped = escape(content).replace("\n", "<br/>")
-            linked = re.sub(
-                r"(https?://[^\s<>\"'\)]+)",
-                r'<a href="\1" style="color:#C6FF00; text-decoration:underline;">\1</a>',
-                escaped,
-            )
+            formatted = self._format_html_links(content)
             self.chat_display.append(
                 f'<p style="color:{self.PAPER};">'
-                f'<b>NIRA /</b> {linked}</p>'
+                f'<b>NIRA /</b> {formatted}</p>'
             )
         else:
             self.chat_display.append(
                 f'<p style="color:{self.PAPER};">'
-                f'<b>NIRA /</b> {escape(content)}</p>'
+                f'<b>NIRA /</b> {escape(content).replace(chr(10), "<br/>")}</p>'
             )
         self.scroll_to_bottom()
 
@@ -781,13 +799,7 @@ class NiraChatWindow(QWidget):
                 cursor = self.chat_display.textCursor()
                 cursor.movePosition(cursor.MoveOperation.End)
                 if "http://" in response or "https://" in response:
-                    escaped = escape(response).replace("\n", "<br/>")
-                    linked = re.sub(
-                        r"(https?://[^\s<>\"'\)]+)",
-                        r'<a href="\1" style="color:#C6FF00; text-decoration:underline;">\1</a>',
-                        escaped,
-                    )
-                    cursor.insertHtml(linked)
+                    cursor.insertHtml(self._format_html_links(response))
                 else:
                     cursor.insertText(response)
                 self.chat_display.setTextCursor(cursor)
@@ -872,9 +884,14 @@ class NiraChatWindow(QWidget):
                 self.move(self.pos() + delta)
                 self.old_pos = current_pos
     def set_progress(self, stage):
-        self.progress_stage = stage
-        self.progress_dots = 0
-        self.update_progress()
+        try:
+            if not hasattr(self, "status_label") or self.status_label is None:
+                return
+            self.progress_stage = stage
+            self.progress_dots = 0
+            self.update_progress()
+        except RuntimeError:
+            pass
 
 
     def update_progress(self):

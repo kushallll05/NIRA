@@ -48,7 +48,7 @@ def test_launch_app_known_app(desktop_controller):
         res = desktop_controller.launch_app("notepad")
         assert res.success is True
         assert res.tool_name == "desktop.launch_app"
-        assert "notepad.exe" in res.data["executable"]
+        assert "notepad.exe" in res.data["executable"].lower()
         mock_popen.assert_called_once()
 
 

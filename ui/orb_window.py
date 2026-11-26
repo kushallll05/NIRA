@@ -5,18 +5,34 @@ from PyQt6.QtGui import QPainter, QColor, QRadialGradient, QPen, QAction
 from ui.chat_window import NiraChatWindow
 
 class NiraFloatingOrb(QWidget):
-    def __init__(self, bridge):
+    def __init__(self, bridge=None):
         super().__init__()
         self.bridge = bridge
         self.chat_window = None
-        
+
         self.anim_phase = 0.0
+        self._state_override = None
+        self._voice_amplitude = 0.0
         self.init_ui()
 
         # Smooth 60fps-style animation timer
         self.anim_timer = QTimer(self)
         self.anim_timer.timeout.connect(self.update_animation)
         self.anim_timer.start(30)
+
+    def set_state(self, state: str):
+        """Set orb visual state (used standalone or as an override)."""
+        self._state_override = state
+        if self.bridge is not None:
+            self.bridge.current_state = state
+
+    def set_opacity(self, opacity: float):
+        """Adjust orb window opacity (0.1 to 1.0)."""
+        self.setWindowOpacity(max(0.1, min(1.0, float(opacity))))
+
+    def set_voice_amplitude(self, amplitude: float):
+        """Modulate orb aura radius from active speech amplitude (0.0 to 1.0)."""
+        self._voice_amplitude = max(0.0, min(1.0, float(amplitude)))
 
     def init_ui(self):
         self.setWindowFlags(
@@ -58,19 +74,29 @@ class NiraFloatingOrb(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
-        state = getattr(self.bridge, "current_state", "idle")
-        
+        state = (
+            self._state_override
+            if self._state_override is not None
+            else getattr(self.bridge, "current_state", "idle")
+        )
+
         center_x, center_y = 40.0, 40.0
-        base_radius = 21.0 if state == "idle" else 25.0
-        pulse = math.sin(self.anim_phase) * 1.5
+        base_radius = 21.0 if state == "idle" else 24.5
+        amp_boost = self._voice_amplitude * 4.0 if state == "speaking" else 0.0
+        pulse = math.sin(self.anim_phase) * 1.5 + amp_boost
         current_radius = base_radius + pulse
 
         # 1. Outer Holographic Glow Aura
-        glow_color = QColor(0, 191, 255, 70 if state == "idle" else 130) # #00BFFF
-        if state == "thinking":
-            glow_color = QColor(255, 165, 0, 140)
-        elif state == "speaking":
-            glow_color = QColor(0, 255, 127, 140)
+        state_colors = {
+            "idle": QColor(0, 191, 255, 70),
+            "listening": QColor(0, 229, 255, 145),
+            "thinking": QColor(255, 165, 0, 140),
+            "speaking": QColor(0, 255, 127, 145),
+            "working": QColor(198, 255, 0, 145),
+            "locked": QColor(255, 110, 64, 150),
+            "error": QColor(255, 68, 68, 160),
+        }
+        glow_color = state_colors.get(state, QColor(0, 191, 255, 130))
 
         gradient = QRadialGradient(center_x, center_y, current_radius * 2.0)
         gradient.setColorAt(0.0, glow_color)
@@ -78,7 +104,7 @@ class NiraFloatingOrb(QWidget):
         gradient.setColorAt(1.0, QColor(0, 0, 0, 0))
 
         painter.setBrush(gradient)
-        painter.setPen(Qt.PenStyle.NoPen if hasattr(Qt, "PenStyle") else Qt.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(QRectF(center_x - current_radius * 2.0, center_y - current_radius * 2.0, current_radius * 4.0, current_radius * 4.0))
 
         # 2. Dimensional Reactor Core Shell
@@ -93,7 +119,6 @@ class NiraFloatingOrb(QWidget):
         painter.drawEllipse(QRectF(center_x - current_radius, center_y - current_radius, current_radius * 2, current_radius * 2))
 
         # 3. Concentric Orbital HUD Rings
-        painter.setPen(Qt.PenStyle.NoPen if hasattr(Qt, "PenStyle") else Qt.NoPen)        
         # Inner technical ring
         ring_pen_1 = QPen(QColor(167, 240, 255, 140), 0.9, Qt.PenStyle.DashLine)
         painter.setPen(ring_pen_1)
@@ -109,6 +134,14 @@ class NiraFloatingOrb(QWidget):
 
     def enterEvent(self, event):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        state = (
+            self._state_override
+            if self._state_override is not None
+            else getattr(self.bridge, "current_state", "idle")
+        )
+        safe_mode = bool(getattr(getattr(getattr(self.bridge, "core", None), "guardian", None), "safe_mode", False))
+        mode_tag = " [SAFE MODE]" if safe_mode else ""
+        self.setToolTip(f"NIRA ({state.upper()}){mode_tag} — Click to open console, right-click for menu")
         super().enterEvent(event)
 
     def leaveEvent(self, event):
@@ -166,12 +199,16 @@ class NiraFloatingOrb(QWidget):
         menu.exec(global_pos)
 
     def toggle_chat_window(self):
+        if self.bridge is None:
+            return
         if self.chat_window is None or not self.chat_window.isVisible():
             self.chat_window = NiraChatWindow(self.bridge)
             self.chat_window.show()
+            self.chat_window.input_field.setFocus()
         else:
             self.chat_window.raise_()
             self.chat_window.activateWindow()
+            self.chat_window.input_field.setFocus()
 
     def closeEvent(self, event):
         if hasattr(self, "anim_timer") and self.anim_timer is not None:
