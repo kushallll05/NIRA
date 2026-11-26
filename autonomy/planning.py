@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from autonomy.goals import Goal
 from cognition.model import LanguageModel
+from cognition.tool_selector import ToolSelector
 from tools.action import Action
 from tools.browser.browser import clean_search_query
 
@@ -618,41 +619,7 @@ class PlanningEngine:
 
     @staticmethod
     def _extract_switch_tab_target(text: str) -> str | None:
-        if not text:
-            return None
-        lowered = text.strip().lower()
-        if lowered in (
-            "switch back",
-            "switch tab",
-            "go back",
-            "switch to previous tab",
-            "switch to prev tab",
-            "previous tab",
-            "prev tab",
-        ):
-            return "previous"
-        if lowered in (
-            "switch to next tab",
-            "next tab",
-        ):
-            return "next"
-
-        match = re.match(
-            r"^(?:please\s+)?(?:switch\s+(?:back\s+)?(?:tab\s+)?(?:to\s+)?|switch\s+to\s+(?:tab\s+)?|switch\s+back\s+to\s+(?:the\s+)?(?:tab\s+)?|go\s+back\s+to\s+(?:the\s+)?(?:tab\s+)?)(?:the\s+)?(?:tab\s+)?['\"]?([a-zA-Z0-9_.-]+(?:\s+[a-zA-Z0-9_.-]+)*)?['\"]?(?:\s+tab)?$",
-            lowered,
-        )
-        if match:
-            target = (match.group(1) or "").strip().strip("'\"")
-            if target.endswith(" tab"):
-                target = target[:-4].strip()
-            target = re.sub(
-                r"\s+(?:for\s+(?:me|us)|please|pls|now)$",
-                "",
-                target,
-                flags=re.IGNORECASE,
-            ).strip()
-            return target or "previous"
-        return None
+        return ToolSelector.extract_switch_tab_target(text)
 
     @staticmethod
     def _extract_direct_single_step(text: str) -> str | None:

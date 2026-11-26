@@ -3,7 +3,6 @@
 import io
 from pathlib import Path
 import tempfile
-import xml.etree.ElementTree as ET
 import zipfile
 
 import pytest

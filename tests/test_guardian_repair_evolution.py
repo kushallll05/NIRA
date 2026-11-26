@@ -1,4 +1,3 @@
-from pathlib import Path
 import pytest
 
 from guardian.evolution.guard import EvolutionGuard

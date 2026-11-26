@@ -1,7 +1,6 @@
 """Unit tests for WebResearchEngine, RelevanceRanker, SourceVerifier, CitationManager, and Summarizer."""
 
 from unittest.mock import MagicMock
-import pytest
 
 from web.citation_manager import CitationManager
 from web.content_extractor import ContentExtractor

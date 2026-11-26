@@ -1,7 +1,6 @@
 """Tests for Web Intelligence search providers, cache, and search engine."""
 
 from unittest.mock import MagicMock, patch
-import pytest
 
 from web.cache import WebCache
 from web.models import SearchQuery, SearchResultItem

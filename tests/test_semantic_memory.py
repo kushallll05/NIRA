@@ -2,10 +2,8 @@
 
 from pathlib import Path
 import numpy as np
-import pytest
 
 from memory.manager import MemoryManager
-from memory.retriever import MemoryRetriever
 from memory.semantic import SemanticMemoryStore, TextEmbedder
 from memory.store import MemoryStore
 

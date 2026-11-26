@@ -1,7 +1,6 @@
 """Unit tests verifying password saving and retrieval across sessions."""
 
 from pathlib import Path
-import pytest
 
 from cognition.engine import CognitiveEngine
 from conversation.manager import ConversationManager

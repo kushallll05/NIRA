@@ -324,54 +324,6 @@ class VoiceController:
         finally:
             self._set_state("idle")
 
-    @staticmethod
-    def _split_speech_chunks(text, max_chars=220):
-        """Split a reply into short chunks for earlier playback."""
-        text = " ".join(str(text).split())
-
-        if not text:
-            return []
-
-        sentences = re.split(r"(?<=[.!?])\s+", text)
-        chunks = []
-        current = ""
-
-        for sentence in sentences:
-            sentence = sentence.strip()
-
-            if not sentence:
-                continue
-
-            while len(sentence) > max_chars:
-                split_at = sentence.rfind(" ", 0, max_chars)
-
-                if split_at <= 0:
-                    split_at = max_chars
-
-                piece = sentence[:split_at].strip()
-                sentence = sentence[split_at:].strip()
-
-                if current:
-                    chunks.append(current)
-                    current = ""
-
-                if piece:
-                    chunks.append(piece)
-
-            if not current:
-                current = sentence
-            elif len(current) + 1 + len(sentence) <= max_chars:
-                current += " " + sentence
-            else:
-                chunks.append(current)
-                current = sentence
-
-        if current:
-            chunks.append(current)
-
-        return chunks
-    
-
     def synthesize_chunk(self, text: str):
         """Synthesize a text chunk with Emma Edge TTS, returning int16 PCM at 24000Hz."""
         if not text or not str(text).strip():
@@ -608,9 +560,7 @@ class VoiceController:
         self._set_state("speaking")
 
         try:
-            print("[TTS DEBUG] Starting Emma speech...", flush=True)
             self._speak_edge(text)
-            print("[TTS DEBUG] Emma speech method returned.", flush=True)
 
         except Exception as exc:
             print(

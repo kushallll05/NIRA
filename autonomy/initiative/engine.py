@@ -4,7 +4,6 @@ from typing import Any, Callable
 
 from autonomy.controller import AutonomyController, AutonomyLevel
 from autonomy.initiative.opportunity import (
-    Opportunity,
     OpportunityDetector,
     OpportunityType,
 )
@@ -180,7 +179,6 @@ class InitiativeEngine:
                 elif self.controller.can_autonomously_execute(op.risk_level):
                     # Only spawn new goals if it's not already pointing to an existing pending goal
                     if op.opportunity_type != OpportunityType.PENDING_GOAL and gm is not None and hasattr(gm, "add_goal"):
-                        action = op.suggested_action
                         goal = gm.add_goal(
                             title=op.title,
                             description=op.description or op.title,

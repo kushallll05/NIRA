@@ -6,8 +6,6 @@ import json
 import time
 from unittest.mock import MagicMock
 
-import pytest
-
 from autonomy.controller import AutonomyLevel
 from core.nira import NiraCore
 from guardian.supervisor import GuardianSupervisor, SupervisorConfig, write_heartbeat

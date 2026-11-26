@@ -1,6 +1,4 @@
-import sqlite3
 from datetime import datetime
-from pathlib import Path
 
 from core.state.persistence import StateStore
 from guardian.boundary.trust import TrustBoundary

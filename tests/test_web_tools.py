@@ -1,7 +1,6 @@
 """Unit tests for the Web Intelligence tool suite (web.*)."""
 
 from unittest.mock import MagicMock
-import pytest
 
 from tools.registry import ToolRegistry
 from tools.web.tools import (

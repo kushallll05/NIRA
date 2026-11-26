@@ -6,7 +6,6 @@ from core.events.types import (
     SECURITY_APPROVAL_REQUESTED,
     SECURITY_AUTHORIZED,
     SECURITY_DENIED,
-    SECURITY_EMERGENCY_BLOCKED,
 )
 from guardian.audit.logger import AuditLogger
 from security.authorization.approval import ApprovalManager, ApprovalStatus

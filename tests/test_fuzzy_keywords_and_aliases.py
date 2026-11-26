@@ -11,7 +11,6 @@ from memory.manager import MemoryManager
 from memory.store import MemoryStore
 from conversation.manager import ConversationManager
 from web.browser_fallback import BrowserFallbackFetcher
-from web.models import FetchedPage
 
 
 # --- 1. Fuzzy Keywords & Alias Password Lookup Tests ---

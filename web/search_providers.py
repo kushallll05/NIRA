@@ -29,12 +29,10 @@ class SearchProvider(ABC):
     @abstractmethod
     def is_available(self) -> bool:
         """Return True if this provider is configured and ready."""
-        pass
 
     @abstractmethod
     def search(self, query: SearchQuery) -> list[SearchResultItem]:
         """Execute a search query and return normalized results."""
-        pass
 
 
 class BraveSearchProvider(SearchProvider):

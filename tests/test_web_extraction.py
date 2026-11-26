@@ -1,11 +1,9 @@
 """Unit tests for PageFetcher, ContentExtractor, and BrowserFallbackFetcher."""
 
 from unittest.mock import MagicMock, patch
-import pytest
 
 from web.browser_fallback import BrowserFallbackFetcher
 from web.content_extractor import ContentExtractor
-from web.models import FetchedPage
 from web.page_fetcher import PageFetcher
 
 

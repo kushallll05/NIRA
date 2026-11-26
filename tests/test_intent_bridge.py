@@ -14,8 +14,6 @@ What we test:
       - The correct EventBus events fire in the right order.
 """
 
-import pytest
-
 from cognition.engine import CognitiveEngine
 from cognition.model import LanguageModel
 from conversation.manager import ConversationManager

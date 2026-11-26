@@ -59,14 +59,6 @@ class ToolSelector:
             response=response,
         )
 
-    def _select_youtube_action(
-        self,
-        instruction: str,
-    ) -> ToolSelection | None:
-        """Resolve common YouTube commands without model generation."""
-        cleaned = re.sub(r"^[\W_]+", "", instruction.strip())
-        return self._select_deterministic_action(cleaned, instruction)
-
     @staticmethod
     def extract_switch_tab_target(text: str) -> str | None:
         """Extract tab switch target if the text is a tab switch instruction."""

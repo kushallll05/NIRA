@@ -9,8 +9,8 @@ from autonomy.initiative.opportunity import (
     OpportunityDetector,
     OpportunityType,
 )
-from autonomy.initiative.scheduler import PriorityScheduler, ScheduledTask
-from autonomy.initiative.suggester import ProactiveSuggester, Suggestion
+from autonomy.initiative.scheduler import PriorityScheduler
+from autonomy.initiative.suggester import ProactiveSuggester
 from autonomy.internal_loop import NiraInternalLoop
 from core.events.bus import EventBus
 

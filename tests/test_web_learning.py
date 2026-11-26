@@ -1,7 +1,6 @@
 """Unit and integration tests for NIRA Web Learning subsystem."""
 
 from pathlib import Path
-import pytest
 
 from learning.web.extractor import WebExtractor
 from learning.web.knowledge_base import KnowledgeBase

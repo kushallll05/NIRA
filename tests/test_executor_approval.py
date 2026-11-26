@@ -1,6 +1,5 @@
 
 from security.authorization.authorization import AuthorizationEngine
-from security.authorization.approval import ApprovalStatus
 from tools.executor import ToolExecutor
 from tools.registry import ToolRegistry
 from tools.result import ToolResult

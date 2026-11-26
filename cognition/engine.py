@@ -249,6 +249,39 @@ class CognitiveEngine:
 
         return results
 
+    def _fetch_live_fallback_response(self, user_input: str) -> str | None:
+        """Attempt live research or web learning when initial generation lacks info."""
+        clean_topic = self._resolve_contextual_topic(user_input)
+        fresh_resp = None
+        if self.research_engine is not None:
+            try:
+                report = self.research_engine.research(query=user_input, topic=clean_topic)
+                if report and report.summary and not report.summary.startswith("No search results"):
+                    fresh_resp = report.summary
+                    if report.citations:
+                        fresh_resp += "\n\nSources:\n" + "\n".join(
+                            f"[{c.id}] {c.title} — {c.url}" for c in report.citations[:3]
+                        )
+            except Exception:
+                pass
+
+        if fresh_resp is None and self.web_learner is not None:
+            try:
+                fact = self.web_learner.learn(topic=clean_topic, query=user_input)
+                if (
+                    fact
+                    and fact.summary
+                    and fact.confidence >= 0.5
+                    and not fact.summary.startswith("No verified information found")
+                ):
+                    fresh_resp = fact.summary
+                    if fact.sources:
+                        fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
+            except Exception:
+                pass
+
+        return fresh_resp
+
     def respond(self, user_input: str) -> str:
         """Process a user message and generate Nira's response."""
 
@@ -286,35 +319,7 @@ class CognitiveEngine:
             response = self._clean_runaway_output(response)
 
             if self._response_lacks_info(response):
-                clean_topic = self._resolve_contextual_topic(user_input)
-                fresh_resp = None
-                if self.research_engine is not None:
-                    try:
-                        report = self.research_engine.research(query=user_input, topic=clean_topic)
-                        if report and report.summary and not report.summary.startswith("No search results"):
-                            fresh_resp = report.summary
-                            if report.citations:
-                                fresh_resp += "\n\nSources:\n" + "\n".join(
-                                    f"[{c.id}] {c.title} — {c.url}" for c in report.citations[:3]
-                                )
-                    except Exception:
-                        pass
-
-                if fresh_resp is None and self.web_learner is not None:
-                    try:
-                        fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                        if (
-                            fact
-                            and fact.summary
-                            and fact.confidence >= 0.5
-                            and not fact.summary.startswith("No verified information found")
-                        ):
-                            fresh_resp = fact.summary
-                            if fact.sources:
-                                fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
-                    except Exception:
-                        pass
-
+                fresh_resp = self._fetch_live_fallback_response(user_input)
                 if fresh_resp:
                     response = fresh_resp
 
@@ -570,17 +575,12 @@ class CognitiveEngine:
                 )
 
             # If SecureVault is available and unlocked, store in vault
-            vault_msg = ""
-            if getattr(self, "vault", None) is not None:
-                if not self.vault.is_locked:
-                    self.vault.store_secret(
-                        key=f"{target}_password",
-                        value=secret_value,
-                        category="password",
-                    )
-                    vault_msg = " and stored in Secure Vault"
-                elif self.vault.is_initialized:
-                    vault_msg = " (Note: Secure Vault is locked; unlock with master PIN to encrypt in vault)"
+            if getattr(self, "vault", None) is not None and not self.vault.is_locked:
+                self.vault.store_secret(
+                    key=f"{target}_password",
+                    value=secret_value,
+                    category="password",
+                )
 
             action_word = "updated" if is_update or updated_existing else "saved"
             return f"Your {target} password has been {action_word} to: {secret_value}. You can ask for it anytime by saying 'what's {target} password'."
@@ -1587,35 +1587,7 @@ class CognitiveEngine:
                     system_prompt=system_prompt,
                 )
                 if self._response_lacks_info(response):
-                    clean_topic = self._resolve_contextual_topic(user_input)
-                    fresh_resp = None
-                    if self.research_engine is not None:
-                        try:
-                            report = self.research_engine.research(query=user_input, topic=clean_topic)
-                            if report and report.summary and not report.summary.startswith("No search results"):
-                                fresh_resp = report.summary
-                                if report.citations:
-                                    fresh_resp += "\n\nSources:\n" + "\n".join(
-                                        f"[{c.id}] {c.title} — {c.url}" for c in report.citations[:3]
-                                    )
-                        except Exception:
-                            pass
-
-                    if fresh_resp is None and self.web_learner is not None:
-                        try:
-                            fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                            if (
-                                fact
-                                and fact.summary
-                                and fact.confidence >= 0.5
-                                and not fact.summary.startswith("No verified information found")
-                            ):
-                                fresh_resp = fact.summary
-                                if fact.sources:
-                                    fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
-                        except Exception:
-                            pass
-
+                    fresh_resp = self._fetch_live_fallback_response(user_input)
                     if fresh_resp:
                         response = fresh_resp
                 on_token(response)
@@ -1679,35 +1651,7 @@ class CognitiveEngine:
                 response = "".join(response_parts).strip()
 
                 if not buffer_flushed or self._response_lacks_info(response):
-                    clean_topic = self._resolve_contextual_topic(user_input)
-                    fresh_resp = None
-                    if self.research_engine is not None:
-                        try:
-                            report = self.research_engine.research(query=user_input, topic=clean_topic)
-                            if report and report.summary and not report.summary.startswith("No search results"):
-                                fresh_resp = report.summary
-                                if report.citations:
-                                    fresh_resp += "\n\nSources:\n" + "\n".join(
-                                        f"[{c.id}] {c.title} — {c.url}" for c in report.citations[:3]
-                                    )
-                        except Exception:
-                            pass
-
-                    if fresh_resp is None and self.web_learner is not None:
-                        try:
-                            fact = self.web_learner.learn(topic=clean_topic, query=user_input)
-                            if (
-                                fact
-                                and fact.summary
-                                and fact.confidence >= 0.5
-                                and not fact.summary.startswith("No verified information found")
-                            ):
-                                fresh_resp = fact.summary
-                                if fact.sources:
-                                    fresh_resp += "\n\nSources:\n" + "\n".join(f"- {s}" for s in fact.sources[:3])
-                        except Exception:
-                            pass
-
+                    fresh_resp = self._fetch_live_fallback_response(user_input)
                     if fresh_resp:
                         if buffer_flushed:
                             on_token(f"\n\n[Live Web Update]: {fresh_resp}")

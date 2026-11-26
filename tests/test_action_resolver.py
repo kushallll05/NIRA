@@ -120,32 +120,6 @@ def test_resolver_rejects_empty_step() -> None:
     assert not result.success
     assert result.action is None
 
-def test_action_resolver_uses_tool_selector():
-    class FakeSelector:
-        def select(self, instruction):
-            return ToolSelection(
-                success=True,
-                action=Action(
-                    tool_name="browser.open",
-                    description=instruction,
-                ),
-            )
-    registry = ToolRegistry()
-    selector = FakeSelector()
-    resolver = ActionResolver(
-        registry=registry,
-        tool_selector=selector,
-    )
-
-    step = PlanStep(description="Open the browser")
-
-    result = resolver.resolve(step)
-
-    assert result.success is True
-    assert result.action is not None
-    assert result.action.tool_name == "browser.open"
-    assert step.action is result.action    
-
 def test_action_resolver_uses_tool_selector() -> None:
     class FakeSelector:
         def select(self, instruction: str) -> ToolSelection:

@@ -1,7 +1,6 @@
 """Unit tests ensuring Secure Vault storage is protected from standard file tools."""
 
 from pathlib import Path
-import pytest
 
 from tools.files.controller import FileController
 

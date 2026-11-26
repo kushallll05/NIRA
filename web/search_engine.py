@@ -193,9 +193,3 @@ class WebSearchEngine:
                 deduped.append(q.strip())
         return deduped
 
-    @staticmethod
-    def _generate_fallback_query(text: str) -> str:
-        """Strip conversational phrasing, punctuation, and entity misspellings."""
-        distilled = WebSearchEngine.distill_search_queries(text)
-        return distilled[0] if distilled else text
-

@@ -5,8 +5,6 @@ import imageio_ffmpeg
 import sounddevice as sd
 import numpy as np
 import edge_tts
-import time
-
 
 async def main():
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()

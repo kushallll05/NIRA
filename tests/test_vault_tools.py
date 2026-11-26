@@ -1,7 +1,6 @@
 """Unit tests for Secure Vault tools."""
 
 from pathlib import Path
-import pytest
 
 from security.vault.vault import SecureVault
 from tools.vault.tools import (

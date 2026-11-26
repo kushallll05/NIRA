@@ -1,12 +1,10 @@
 """Comprehensive integration tests validating the 10 Acceptance Scenarios for NIRA Web Intelligence."""
 
-from unittest.mock import MagicMock, patch
-import pytest
+from unittest.mock import MagicMock
 
 from cognition.model import LanguageModel
 from core.nira import NiraCore
-from memory.store import MemoryStore
-from web.models import ExtractedArticle, FetchedPage, ResearchReport, SearchQuery, SearchResultItem
+from web.models import FetchedPage, ResearchReport, SearchResultItem
 from web.research_engine import WebResearchEngine
 from web.search_engine import WebSearchEngine
 from web.source_verifier import SourceVerifier

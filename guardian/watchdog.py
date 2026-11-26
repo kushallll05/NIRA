@@ -7,6 +7,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 
+from core.events.event import NiraEvent
 from core.events.types import RUNTIME_TICK
 from guardian.boundary.trust import TrustBoundary
 from guardian.evolution.guard import EvolutionGuard
@@ -108,7 +109,6 @@ class NiraGuardian:
         self._safe_mode = True
         self._safe_mode_reason = reason
         if self._events is not None:
-            from core.events.event import NiraEvent
             self._events.publish(
                 NiraEvent(
                     name="guardian.safe_mode",
@@ -122,7 +122,6 @@ class NiraGuardian:
         self._safe_mode = False
         self._safe_mode_reason = ""
         if self._events is not None:
-            from core.events.event import NiraEvent
             self._events.publish(
                 NiraEvent(
                     name="guardian.safe_mode",

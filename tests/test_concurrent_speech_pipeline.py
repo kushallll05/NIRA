@@ -7,7 +7,6 @@ from PyQt6.QtWidgets import QApplication
 from voice.pipeline import (
     AdaptiveTextBuffer,
     ConcurrentSpeechPipeline,
-    clean_text_for_speech,
 )
 
 

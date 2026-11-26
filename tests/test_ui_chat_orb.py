@@ -1,4 +1,3 @@
-import time
 from unittest.mock import MagicMock, patch
 from PyQt6.QtWidgets import QApplication
 import pytest
