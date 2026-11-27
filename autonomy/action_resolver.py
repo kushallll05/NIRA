@@ -751,6 +751,24 @@ class ActionResolver:
                 description=description,
             )
 
+        # Multimodal Perception (Phase 12)
+        if re.match(r"^(?:please\s+)?(?:enable|grant|allow|turn\s+on)\s+screen\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.grant_access"):
+            return Action(tool_name="perception.grant_access", arguments={"modality": "screen"}, description=description)
+        if re.match(r"^(?:please\s+)?(?:disable|revoke|stop|turn\s+off)\s+screen\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.revoke_access"):
+            return Action(tool_name="perception.revoke_access", arguments={"modality": "screen"}, description=description)
+        if re.match(r"^(?:please\s+)?(?:enable|grant|allow|turn\s+on)\s+camera\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.grant_access"):
+            return Action(tool_name="perception.grant_access", arguments={"modality": "camera"}, description=description)
+        if re.match(r"^(?:please\s+)?(?:disable|revoke|stop|turn\s+off)\s+camera\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.revoke_access"):
+            return Action(tool_name="perception.revoke_access", arguments={"modality": "camera"}, description=description)
+        if re.match(r"^(?:please\s+)?(?:check|show)\s+(?:perception|screen|camera)\s+(?:status|permissions?)$", lowered) and self.registry.has("perception.status"):
+            return Action(tool_name="perception.status", arguments={}, description=description)
+        if re.match(r"^(?:please\s+)?(?:capture|take)\s+(?:a\s+)?(?:screenshot|screen\s+capture)$", lowered) and self.registry.has("perception.capture_screen"):
+            return Action(tool_name="perception.capture_screen", arguments={}, description=description)
+        if re.match(r"^(?:please\s+)?(?:read|scan|ocr|analyze|what\s+is\s+on|whats\s+on)\s+(?:my\s+|the\s+)?screen\??$", lowered) and self.registry.has("perception.read_screen"):
+            return Action(tool_name="perception.read_screen", arguments={"question": description}, description=description)
+        if re.match(r"^(?:please\s+)?(?:take\s+(?:a\s+)?(?:photo|picture|snapshot)|capture\s+(?:camera|webcam))$", lowered) and self.registry.has("perception.capture_camera"):
+            return Action(tool_name="perception.capture_camera", arguments={}, description=description)
+
         # Fallback for search or research phrases that didn't hit strict patterns
         words_set = set(re.findall(r"\w+", lowered))
         if words_set.intersection({"research", "learn", "sources", "scrape"}):

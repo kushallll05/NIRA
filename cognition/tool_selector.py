@@ -749,6 +749,24 @@ class ToolSelector:
                 arguments={"path": file_path},
             )
 
+        # Multimodal Perception (Phase 12)
+        if re.match(r"^(?:please\s+)?(?:enable|grant|allow|turn\s+on)\s+screen\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.grant_access"):
+            return self._build_action(instruction=instruction, tool_name="perception.grant_access", arguments={"modality": "screen"})
+        if re.match(r"^(?:please\s+)?(?:disable|revoke|stop|turn\s+off)\s+screen\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.revoke_access"):
+            return self._build_action(instruction=instruction, tool_name="perception.revoke_access", arguments={"modality": "screen"})
+        if re.match(r"^(?:please\s+)?(?:enable|grant|allow|turn\s+on)\s+camera\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.grant_access"):
+            return self._build_action(instruction=instruction, tool_name="perception.grant_access", arguments={"modality": "camera"})
+        if re.match(r"^(?:please\s+)?(?:disable|revoke|stop|turn\s+off)\s+camera\s+(?:access|perception|capture)$", lowered) and self.registry.has("perception.revoke_access"):
+            return self._build_action(instruction=instruction, tool_name="perception.revoke_access", arguments={"modality": "camera"})
+        if re.match(r"^(?:please\s+)?(?:check|show)\s+(?:perception|screen|camera)\s+(?:status|permissions?)$", lowered) and self.registry.has("perception.status"):
+            return self._build_action(instruction=instruction, tool_name="perception.status", arguments={})
+        if re.match(r"^(?:please\s+)?(?:capture|take)\s+(?:a\s+)?(?:screenshot|screen\s+capture)$", lowered) and self.registry.has("perception.capture_screen"):
+            return self._build_action(instruction=instruction, tool_name="perception.capture_screen", arguments={})
+        if re.match(r"^(?:please\s+)?(?:read|scan|ocr|analyze|what\s+is\s+on|whats\s+on)\s+(?:my\s+|the\s+)?screen\??$", lowered) and self.registry.has("perception.read_screen"):
+            return self._build_action(instruction=instruction, tool_name="perception.read_screen", arguments={"question": instruction})
+        if re.match(r"^(?:please\s+)?(?:take\s+(?:a\s+)?(?:photo|picture|snapshot)|capture\s+(?:camera|webcam))$", lowered) and self.registry.has("perception.capture_camera"):
+            return self._build_action(instruction=instruction, tool_name="perception.capture_camera", arguments={})
+
         return None
 
     def _build_action(

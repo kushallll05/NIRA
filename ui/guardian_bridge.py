@@ -25,6 +25,11 @@ class GuardianUIBridge:
                 "safe_mode": guardian.safe_mode,
                 "safe_mode_reason": guardian.safe_mode_reason,
             },
+            "perception": (
+                self.core.perception_status()
+                if hasattr(self.core, "perception_status")
+                else {}
+            ),
             "integrity": {
                 "healthy": report.healthy,
                 "checks": report.checks,

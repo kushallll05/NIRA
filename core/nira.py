@@ -96,6 +96,15 @@ from tools.learning import (
     QueryKnowledgeTool,
     RecheckKnowledgeTool,
 )
+from perception import CameraPerception, PerceptionPermissionGate, ScreenPerception
+from tools.perception import (
+    PerceptionCaptureCameraTool,
+    PerceptionCaptureScreenTool,
+    PerceptionGrantAccessTool,
+    PerceptionReadScreenTool,
+    PerceptionRevokeAccessTool,
+    PerceptionStatusTool,
+)
 from tools.web import (
     WebCompareSourcesTool,
     WebExtractContentTool,
@@ -401,6 +410,20 @@ class NiraCore:
         self.tool_executor = ToolExecutor(
             registry=self.tool_registry,
         )
+
+        # Multimodal Perception (Phase 12) — OFF by default until explicitly granted
+        self.perception_gate = PerceptionPermissionGate(
+            events=self.events,
+            audit_logger=self.tool_executor.audit_logger,
+        )
+        self.screen_perception = ScreenPerception(permission_gate=self.perception_gate)
+        self.camera_perception = CameraPerception(permission_gate=self.perception_gate)
+        self.tool_registry.register(PerceptionStatusTool(permission_gate=self.perception_gate))
+        self.tool_registry.register(PerceptionGrantAccessTool(permission_gate=self.perception_gate))
+        self.tool_registry.register(PerceptionRevokeAccessTool(permission_gate=self.perception_gate))
+        self.tool_registry.register(PerceptionCaptureScreenTool(screen=self.screen_perception))
+        self.tool_registry.register(PerceptionReadScreenTool(screen=self.screen_perception, model=self.model))
+        self.tool_registry.register(PerceptionCaptureCameraTool(camera=self.camera_perception))
         self.workflow_runner = WorkflowRunner(
             tool_executor=self.tool_executor,
             store=self.workflow_store,
@@ -544,6 +567,7 @@ class NiraCore:
         # during a normal, intentional shutdown.
         self.guardian.stop()
         self.runtime.stop()
+        self.perception_gate.revoke_all(reason="Nira shutdown")
         self.state_store.save(self.state.snapshot())
 
         self.events.publish(
@@ -552,7 +576,12 @@ class NiraCore:
 
     def emergency_stop(self, reason: str = "Manual emergency stop.") -> None:
         self.guardian.emergency_stop(reason)
+        self.perception_gate.revoke_all(reason=f"Emergency stop: {reason}")
         self.tool_executor.approval_manager.cancel_all_pending()
+
+    def perception_status(self) -> dict:
+        """Return active screen & camera perception grant status."""
+        return self.perception_gate.status()
 
     def guardian_status(self) -> dict:
         """

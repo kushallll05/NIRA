@@ -132,6 +132,24 @@ class NiraFloatingOrb(QWidget):
         start_angle = int(self.anim_phase * 50) % 360
         painter.drawArc(QRectF(center_x - r2, center_y - r2, r2 * 2, r2 * 2), start_angle * 16, 90 * 16)
 
+        # 4. Visible Screen / Camera Active Indicator LEDs
+        screen_on, camera_on = self._get_perception_flags()
+        if screen_on or camera_on:
+            led_color = QColor(255, 59, 48, 240) if camera_on else QColor(255, 159, 28, 240)
+            painter.setBrush(led_color)
+            painter.setPen(QPen(QColor(255, 255, 255, 220), 1.0))
+            painter.drawEllipse(QRectF(center_x + 17.0, center_y - 25.0, 8.0, 8.0))
+
+    def _get_perception_flags(self) -> tuple[bool, bool]:
+        core = getattr(self.bridge, "core", None)
+        if core is None or not hasattr(core, "perception_status"):
+            return False, False
+        try:
+            st = core.perception_status()
+            return bool(st.get("screen", {}).get("active")), bool(st.get("camera", {}).get("active"))
+        except Exception:
+            return False, False
+
     def enterEvent(self, event):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         state = (
@@ -140,7 +158,15 @@ class NiraFloatingOrb(QWidget):
             else getattr(self.bridge, "current_state", "idle")
         )
         safe_mode = bool(getattr(getattr(getattr(self.bridge, "core", None), "guardian", None), "safe_mode", False))
-        mode_tag = " [SAFE MODE]" if safe_mode else ""
+        screen_on, camera_on = self._get_perception_flags()
+        tags = []
+        if safe_mode:
+            tags.append("SAFE MODE")
+        if screen_on:
+            tags.append("SCREEN ON")
+        if camera_on:
+            tags.append("CAM ON")
+        mode_tag = f" [{', '.join(tags)}]" if tags else ""
         self.setToolTip(f"NIRA ({state.upper()}){mode_tag} — Click to open console, right-click for menu")
         super().enterEvent(event)
 

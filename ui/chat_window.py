@@ -180,6 +180,20 @@ class NiraChatWindow(QWidget):
             """
         )
 
+        self.perception_badge = QLabel("")
+        self.perception_badge.setStyleSheet(
+            f"""
+            background: #FF3B30;
+            color: #FFFFFF;
+            font-family: Consolas;
+            font-size: 9px;
+            font-weight: bold;
+            padding: 2px 6px;
+            border: none;
+            """
+        )
+        self.perception_badge.hide()
+
         self.status_label = QLabel("● LOCAL SYSTEM")
         self.status_label.setStyleSheet(
             f"""
@@ -213,6 +227,8 @@ class NiraChatWindow(QWidget):
 
         header_layout.addWidget(title)
         header_layout.addStretch()
+        header_layout.addWidget(self.perception_badge)
+        header_layout.addSpacing(6)
         header_layout.addWidget(self.status_label)
         header_layout.addSpacing(8)
         header_layout.addWidget(close_btn)
@@ -470,15 +486,42 @@ class NiraChatWindow(QWidget):
 
         self.scroll_to_bottom()
 
+    def _refresh_perception_badge(self, _event=None):
+        core = getattr(self.bridge, "core", None)
+        if core is None or not hasattr(core, "perception_status"):
+            return
+        try:
+            st = core.perception_status()
+            scr = bool(st.get("screen", {}).get("active"))
+            cam = bool(st.get("camera", {}).get("active"))
+            parts = []
+            if scr:
+                parts.append("SCREEN LIVE")
+            if cam:
+                parts.append("CAM LIVE")
+            if parts:
+                self.perception_badge.setText("● " + " + ".join(parts))
+                self.perception_badge.show()
+            else:
+                self.perception_badge.hide()
+        except Exception:
+            pass
+
     def _subscribe_events(self):
         events = getattr(getattr(self.bridge, "core", None), "events", None)
         if events is not None:
             self._user_msg_handler = self._handle_event_user_message
             self._asst_msg_handler = self._handle_event_assistant_message
             self._step_started_handler = self._handle_step_started
+            self._perception_handler = self._refresh_perception_badge
             events.subscribe("conversation.user_message", self._user_msg_handler)
             events.subscribe("conversation.assistant_message", self._asst_msg_handler)
             events.subscribe("autonomy.step_started", self._step_started_handler)
+            events.subscribe("security.screen_access_granted", self._perception_handler)
+            events.subscribe("security.screen_access_revoked", self._perception_handler)
+            events.subscribe("security.camera_access_granted", self._perception_handler)
+            events.subscribe("security.camera_access_revoked", self._perception_handler)
+        self._refresh_perception_badge()
 
     def _unsubscribe_events(self):
         events = getattr(getattr(self.bridge, "core", None), "events", None)
@@ -489,6 +532,11 @@ class NiraChatWindow(QWidget):
                 events.unsubscribe("conversation.assistant_message", self._asst_msg_handler)
             if hasattr(self, "_step_started_handler"):
                 events.unsubscribe("autonomy.step_started", self._step_started_handler)
+            if hasattr(self, "_perception_handler"):
+                events.unsubscribe("security.screen_access_granted", self._perception_handler)
+                events.unsubscribe("security.screen_access_revoked", self._perception_handler)
+                events.unsubscribe("security.camera_access_granted", self._perception_handler)
+                events.unsubscribe("security.camera_access_revoked", self._perception_handler)
 
     def _handle_step_started(self, event):
         desc = str(event.data.get("description", "")).lower()

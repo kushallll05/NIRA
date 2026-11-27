@@ -13,6 +13,8 @@ TASK_FAILED = "task.failed"
 
 SCREEN_ACCESS_GRANTED = "security.screen_access_granted"
 SCREEN_ACCESS_REVOKED = "security.screen_access_revoked"
+CAMERA_ACCESS_GRANTED = "security.camera_access_granted"
+CAMERA_ACCESS_REVOKED = "security.camera_access_revoked"
 
 PROCESSING_STARTED = "processing.started"
 THINKING_STARTED = "thinking.started"
