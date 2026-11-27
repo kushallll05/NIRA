@@ -243,7 +243,7 @@ class NiraCore:
             search_engine=self.web_search_engine,
             page_fetcher=self.web_page_fetcher,
             content_extractor=self.web_content_extractor,
-            browser_fallback=self.web_browser_fallback,
+            browser_fallback=None,  # Never hijack visible Chrome during background web research
         )
 
         self.cognitive_engine = CognitiveEngine(

@@ -158,3 +158,61 @@ def test_web_research_engine_end_to_end():
     assert len(report.raw_articles) == 2
     assert "qubits" in report.summary.lower() or "quantum" in report.summary.lower()
 
+
+def test_self_status_and_personal_queries_never_trigger_research():
+    engine = WebResearchEngine()
+    assert engine.should_research("whats ur current status") is False
+    assert engine.should_research("what is your current status?") is False
+    assert engine.should_research("how are you today?") is False
+    assert engine.should_research("what is my current password") is False
+    assert engine.should_research("current status") is False
+
+
+def test_background_search_never_opens_visible_browser_fallback():
+    mock_search = MagicMock(spec=WebSearchEngine)
+    mock_search.search.return_value = [
+        SearchResultItem(
+            title="Blocked Cloudflare Site",
+            url="https://manager-tools.com/article",
+            snippet="Fallback snippet information about leadership.",
+        )
+    ]
+    mock_fetcher = MagicMock(spec=PageFetcher)
+    mock_fetcher.fetch.return_value = FetchedPage(
+        url="https://manager-tools.com/article",
+        status_code=403,
+        html_content="",
+        error="HTTP 403",
+    )
+    mock_fallback = MagicMock()
+    mock_fallback.is_available.return_value = True
+
+    engine = WebResearchEngine(
+        search_engine=mock_search,
+        page_fetcher=mock_fetcher,
+        browser_fallback=mock_fallback,
+    )
+    report = engine.research("leadership guidance")
+    mock_fallback.fetch.assert_not_called()
+    assert "leadership" in report.summary.lower()
+
+
+def test_nira_core_status_chat_never_launches_browser(tmp_path):
+    from core.nira import NiraCore
+    from memory.store import MemoryStore
+
+    class DummyModel:
+        def generate(self, prompt, system_prompt=None):
+            return "All systems operational."
+
+    core = NiraCore(model=DummyModel(), memory_store=MemoryStore(database_path=str(tmp_path / "m.db")))
+    core.browser_controller = MagicMock()
+    core.web_research_engine.research = MagicMock()
+
+    tokens = []
+    resp = core.chat_stream("whats ur current status", tokens.append)
+    assert "operational" in resp.lower()
+    core.web_research_engine.research.assert_not_called()
+    core.browser_controller.open.assert_not_called()
+    assert len(core.runtime.goals.list_goals()) == 0
+

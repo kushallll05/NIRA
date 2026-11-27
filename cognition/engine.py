@@ -251,6 +251,15 @@ class CognitiveEngine:
 
     def _fetch_live_fallback_response(self, user_input: str) -> str | None:
         """Attempt live research or web learning when initial generation lacks info."""
+        if (
+            self.research_engine is not None
+            and hasattr(self.research_engine, "should_research")
+        ):
+            if not self.research_engine.should_research(user_input):
+                return None
+        elif not self._is_informational_query(user_input):
+            return None
+
         clean_topic = self._resolve_contextual_topic(user_input)
         fresh_resp = None
         if self.research_engine is not None:
@@ -992,21 +1001,22 @@ class CognitiveEngine:
         if latest_match:
             qualifier = latest_match.group(1)
             raw_subject = latest_match.group(2).strip()
-            topic = re.sub(
-                r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
-                "",
-                raw_subject,
-                flags=re.IGNORECASE,
-            ).strip() or raw_subject
-            full_topic = f"{qualifier} {topic}".strip()
-            return Intent(
-                name="action_request",
-                confidence=0.88,
-                requires_action=True,
-                action_type="search",
-                goal_title=f"Research {full_topic}",
-                extracted_target=full_topic,
-            )
+            if not re.search(r"\b(?:you|your|yours|ur|my|our|nira|status|state|health|mode)\b", lowered):
+                topic = re.sub(
+                    r"\s+(?:for\s+(?:me|us)|please|pls|now|right\s+now)$",
+                    "",
+                    raw_subject,
+                    flags=re.IGNORECASE,
+                ).strip() or raw_subject
+                full_topic = f"{qualifier} {topic}".strip()
+                return Intent(
+                    name="action_request",
+                    confidence=0.88,
+                    requires_action=True,
+                    action_type="search",
+                    goal_title=f"Research {full_topic}",
+                    extracted_target=full_topic,
+                )
 
         # Inquiries about current happenings, cases, or explicit requests to search/verify:
         # e.g. "What's happening with NVIDIA today? Search recent reports and explain what is confirmed."
@@ -1443,11 +1453,7 @@ class CognitiveEngine:
         if any(lowered == p or lowered.startswith(p + " ") or opened == p or opened.startswith(p + " ") for p in casual_phrases):
             return False
 
-        # Inquiries about user's own data/memory (handled by local memory / vault)
-        if any(p in lowered for p in ("my password", "my name", "my email", "my phone", "remember that", "save my")):
-            return False
-
-        # Research, web-search, or scraping triggers
+        # Research, web-search, or scraping triggers (explicit web commands take priority)
         research_markers = (
             r"\b(?:ch?eck(?:\s+the)?\s+(?:web|online|internet))\b",
             r"\b(?:scrape(?:\s+the)?\s+(?:web|online|info|more|information))\b",
@@ -1459,6 +1465,13 @@ class CognitiveEngine:
         for pattern in research_markers:
             if re.search(pattern, lowered) or re.search(pattern, opened):
                 return True
+
+        # Inquiries about NIRA itself or user's own data/memory
+        if re.search(r"\b(?:you|your|yours|ur|u|nira)\b", lowered) or any(
+            p in lowered for p in ("my password", "my current password", "my name", "my email", "my phone", "remember that", "save my", "current status", "your status", "ur status")
+        ):
+            if not any(re.search(p, lowered) for p in (r"https?://",)):
+                return False
 
         # Factual, entity, news, current events, or real-world inquiries:
         info_markers = (
@@ -1486,7 +1499,7 @@ class CognitiveEngine:
 
         words = opened.split()
         if len(words) >= 3 and words[0] in ("what", "who", "when", "where", "why", "how"):
-            if not any(w in words for w in ("you", "your", "we", "our")):
+            if not any(w in words for w in ("you", "your", "yours", "ur", "u", "nira", "we", "our")):
                 return True
 
         return False

@@ -1,0 +1,92 @@
+# Changelog
+
+All notable changes to the NIRA project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version metadata note: the root [`VERSION`](file:///k:/VS%20codes'/NIRA/VERSION) file tracks `1.6.0`, while `NiraIdentity.version` in [`core/identity/identity.py`](file:///k:/VS%20codes'/NIRA/core/identity/identity.py) currently defaults to `0.1.0`. Milestones prior to `1.6.0` are grouped chronologically from git commit history (`0048ed5` on `2026-10-03` through `74f2b2b` on `2026-11-27`).
+
+---
+
+## [Unreleased]
+
+### Fixed
+- **Prevented Unsolicited Browser Launches on Conversational & Status Queries** *(uncommitted working tree)*:
+  - Updated [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py) to initialize `WebResearchEngine(..., browser_fallback=None)` so background research does not open a visible Chromium browser window.
+  - Added `SELF_OR_STATUS_PATTERNS` and `EXPLICIT_WEB_PATTERNS` in [`web/research_engine.py`](file:///k:/VS%20codes'/NIRA/web/research_engine.py) with snippet fallback instead of invoking `browser_fallback`.
+  - Updated `_is_informational_query`, `_fetch_live_fallback_response`, and `understand_intent` in [`cognition/engine.py`](file:///k:/VS%20codes'/NIRA/cognition/engine.py) to keep self-identity and status queries local.
+  - Added regression coverage in [`tests/test_web_research_engine.py`](file:///k:/VS%20codes'/NIRA/tests/test_web_research_engine.py).
+- **Documentation Suite Refresh**:
+  - Updated [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and added [`ARCHITECTURE.md`](file:///k:/VS%20codes'/NIRA/ARCHITECTURE.md), [`TASKS.md`](file:///k:/VS%20codes'/NIRA/TASKS.md), [`CONTRIBUTING.md`](file:///k:/VS%20codes'/NIRA/CONTRIBUTING.md), `CHANGELOG.md`, [`AGENTS.md`](file:///k:/VS%20codes'/NIRA/AGENTS.md), [`DECISIONS.md`](file:///k:/VS%20codes'/NIRA/DECISIONS.md), and [`STATE.md`](file:///k:/VS%20codes'/NIRA/STATE.md) strictly from inspected code and verified history.
+
+---
+
+## [1.6.0] - 2026-11-27
+
+Covers repository commits `0c27ded` through `74f2b2b` (`2026-11-23` to `2026-11-27`).
+
+### Added
+- **Phase 12 — Multimodal Perception (`74f2b2b`)**:
+  - Added `PerceptionPermissionGate`, `ScreenPerception`, and `CameraPerception` under `perception/`.
+  - Registered 6 `perception.*` tools (`capture_camera`, `capture_screen`, `grant_access`, `read_screen`, `revoke_access`, `status`) in `tools/perception/`.
+  - Added screen/camera event types (`SCREEN_ACCESS_GRANTED`, `SCREEN_ACCESS_REVOKED`, `CAMERA_ACCESS_GRANTED`, `CAMERA_ACCESS_REVOKED`) in [`core/events/types.py`](file:///k:/VS%20codes'/NIRA/core/events/types.py) and live active-access indicators in the Orb and Chat UI.
+- **Phase 14 — Self-Evolution Engine (`eba96d8`)**:
+  - Added `EvolutionEngine`, `SandboxWorkspace`, `SandboxTestRunner`, and `VersionRegistry` under `evolution/` with automated health-check rollback support.
+- **Phase 13 — Guardian Supervisor & Safe Mode (`d0444ef`, `56e47b7`)**:
+  - Added external `GuardianSupervisor`, `UpdateManager`, `NIRA_SAFE_MODE` runtime enforcement inside `ToolExecutor`, heartbeat synchronization, and `GuardianUIBridge` telemetry updates.
+- **Phase 11B — Demonstration Learning & Experience Memory (`7525891`)**:
+  - Added `DemonstrationRecorder`, `WorkflowExtractor`, `WorkflowStore`, and `WorkflowRunner` under `learning/demonstration/`.
+  - Added `ExperienceJournal` and `ExperienceReflector` under `learning/experience/`.
+- **Phase 10 — Autonomous Initiative Engine (`0c27ded`)**:
+  - Added `AutonomyController` alongside `InitiativeEngine`, `OpportunityDetector`, `PriorityScheduler`, and `ProactiveSuggester` under `autonomy/initiative/`.
+
+### Changed
+- **Complete Codebase Audit & Cleanup (`69400ed`, `6ba6104`, `cc884df`)**:
+  - Removed 226 lines of unused, duplicated, or dead code across source modules while preserving all existing behavior and APIs.
+  - Cleaned obsolete artifacts and audited dependencies in [`requirements.txt`](file:///k:/VS%20codes'/NIRA/requirements.txt).
+  - Polished the Orb window and Chat Console UI (`ui/orb_window.py`, `ui/chat_window.py`) without altering underlying behavior.
+
+### Fixed
+- **Browser Concurrency, Target Aliases & Idle Browsing (`607ca99`)**:
+  - Fixed idle assistance triggering random background web browsing.
+  - Resolved Playwright cross-thread `greenlet.error` by marshaling browser work onto a dedicated `NiraBrowserThread` executor via `_run_on_browser_thread` in [`tools/browser/browser.py`](file:///k:/VS%20codes'/NIRA/tools/browser/browser.py).
+  - Added target aliases (`insta` <-> `instagram`) and direct Tavily balance answers.
+- **Safety Guards & Platform Case Sensitivity (`69400ed`, `6ba6104`)**:
+  - Added string type guards in [`web/browser_fallback.py`](file:///k:/VS%20codes'/NIRA/web/browser_fallback.py).
+  - Fixed Windows Notepad executable path case-sensitivity failure in `tests/test_desktop_tools.py`.
+
+### Security
+- Enforced expiring, off-by-default permissions for screen and camera capture (`PerceptionPermissionGate`) requiring explicit grant/confirmation (`perception.grant_access`).
+- Enforced `Safe Mode` restrictions at execution time in `ToolExecutor` and isolated experimental code mutations inside `SandboxWorkspace`.
+
+---
+
+## [Pre-1.6.0 Milestones] - 2026-10-04 to 2026-11-23
+
+Covers commits `4502a79` through `163fca6` leading up to the Phase 10–14 expansion.
+
+### Added
+- **Semantic Memory & Multi-Source Web Intelligence (`c1b2737`, `3fa11cd`, `163fca6`)**:
+  - Added vector/semantic memory (`memory/semantic.py`) alongside `MemoryManager` retrieval and formation.
+  - Added `WebSearchEngine`, `PageFetcher`, `ContentExtractor`, `SourceVerifier`, `CitationManager`, `RelevanceRanker`, `GroundedSummarizer`, `WebResearchEngine`, Google News RSS and Bing provider fallbacks, and Tavily monthly credit tracking (`web/tavily_tracker.py`, `data/tavily_credits.json`).
+- **Desktop, Document & Security Vault Tools (`e298d1d`, `8e221c5`, `cdd9051`, `49ef67a`)**:
+  - Added desktop application control tools (`desktop.*`), file & document tools (`file.*` supporting TXT, DOCX, XLSX, PDF via optional dependencies), and `SecureVault` (`vault.*`) protected by PIN authentication and encrypted storage.
+- **Voice Input & Streaming Speech Output (`3b4455f`, `5b3b1f8`, `b62e3b7`)**:
+  - Integrated Faster-Whisper speech-to-text (`faster-whisper`) and Edge TTS (`edge-tts` Emma voice) with FFmpeg decoding (`imageio-ffmpeg`), `pyttsx3` fallback, and concurrent streaming speech playback in `voice/`.
+  - Added audio diagnostics scripts (`scripts/diagnose_emma.py`, `scripts/diagnose_emma_ffmpeg.py`).
+- **Local LLM, HUD UI & Browser Automation (`ea37886` .. `f60a5eb`)**:
+  - Integrated local Ollama inference (`nchapman/dolphin3.0-llama3:3b` primary, `qwen2.5:3b` fallback) and optional `OpenAIModel` in `ModelManager`.
+  - Built the PyQt6 Orb and Obsidian HUD/Console UI (`ui/orb_window.py`, `ui/chat_window.py`), Guardian web dashboard (`ui/server.py`, `ui/static/`), and Playwright `BrowserController` (`browser.*`, `STEALTH_INIT_SCRIPT`).
+  - Added intent-to-goal bridging and cryptographic hashing toolkit (`tools/crypto_security.py`, `tools/hash_tool.py`).
+- **Cognition, Autonomy & Tool Execution Foundations (`4502a79` .. `d04b7e5`, `dd1f397`)**:
+  - Built `NiraCore`, `NiraRuntime`, `EventBus`, `NiraStateManager`, `StateStore`, `ConversationManager`, `CognitiveEngine`, `PlanningEngine`, `ActionResolver`, `PlanExecutor`, `RecoveryEngine`, `ToolRegistry`, and `ToolExecutor`.
+
+### Security
+- Added `AuthorizationEngine` (`dd1f397`) enforcing risk-level policies from [`config/permissions.json`](file:///k:/VS%20codes'/NIRA/config/permissions.json) with human approval/rejection pause-and-resume (`approve_action` / `reject_action`).
+- Added `SecureVault` cryptographic secret storage, PIN authentication, and session gating (`security/`).
+
+---
+
+## [0.1.0] - 2026-10-03
+
+### Added
+- **Initial NIRA Foundation (`0048ed5`)**:
+  - Created repository structure, initial agent runtime scaffolding, and `NiraIdentity` (`name="Nira"`, `version="0.1.0"`, `role="Autonomous Desktop AI Agent"`).

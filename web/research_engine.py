@@ -52,10 +52,27 @@ class WebResearchEngine:
         self.summarizer = summarizer or GroundedSummarizer()
         self.browser_fallback = browser_fallback
 
+    SELF_OR_STATUS_PATTERNS = (
+        r"\b(?:you|your|yours|ur|nira)\b",
+        r"^(?:(?:whats?|what\s+is|what's|check|show)\s+)?(?:the\s+|my\s+|ur\s+|your\s+)?(?:current\s+)?status\b",
+        r"\b(?:my\b.*?\b(?:password|pin|name|email|phone|credit|credits)|tavily\s+(?:credit|credits|balance|quota))\b",
+    )
+
+    EXPLICIT_WEB_PATTERNS = (
+        r"https?://",
+        r"\b(?:ch?eck(?:\s+the)?\s+(?:web|online|internet)|search\s+(?:the\s+)?(?:web|online|internet)|look\s+(?:it\s+)?up\s+online|find\s+(?:\w+\s+)?sources|find\s+(?:more\s+)?info(?:rmation)?|scrape)\b",
+    )
+
     def should_research(self, query: str) -> bool:
         """Determine whether online research is required for a user query."""
         clean = query.strip().lower()
         if not clean:
+            return False
+
+        # Never run background web research for self/assistant/status/personal-memory questions
+        # unless the user explicitly asks to search the web or passes a URL.
+        has_explicit_web = any(re.search(pat, clean) for pat in self.EXPLICIT_WEB_PATTERNS)
+        if not has_explicit_web and any(re.search(pat, clean) for pat in self.SELF_OR_STATUS_PATTERNS):
             return False
 
         # If it matches stable conceptual knowledge and doesn't ask for recent developments
@@ -140,13 +157,8 @@ class WebResearchEngine:
                 citation_mgr.add_article(cached_art)
                 continue
 
-            # Fetch via HTTP
+            # Fetch via HTTP (use snippet fallback instead of popping open visible desktop browser)
             page = self.page_fetcher.fetch(item.url)
-
-            # Fallback to browser rendering if HTTP failed or returned empty content
-            if (not page.is_success or len(page.html_content) < 200) and self.browser_fallback:
-                if self.browser_fallback.is_available():
-                    page = self.browser_fallback.fetch(item.url)
 
             if page.is_success:
                 article = self.content_extractor.extract(page, url=item.url)
