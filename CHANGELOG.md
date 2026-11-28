@@ -8,6 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Phase 15 — Advanced Frontend** *(uncommitted working tree)*:
+  - Added [`ui/preferences.py`](file:///k:/VS%20codes'/NIRA/ui/preferences.py) (`OrbPreferences`, `UIPreferencesStore`) for atomic persistence and screen clamping of orb coordinates, size (`56..140 px`), and opacity (`0.2..1.0`).
+  - Added [`ui/control_center.py`](file:///k:/VS%20codes'/NIRA/ui/control_center.py) (`NiraControlCenterWindow`, `ControlActionWorker`) providing a 4-tab PyQt6 desktop Control Center (`GOALS & PLANS`, `MEMORY & INTEL`, `GUARDIAN & SAFETY`, `EVOLUTION & HUD`) backed by non-blocking workers and live telemetry refresh.
+  - Upgraded [`ui/orb_window.py`](file:///k:/VS%20codes'/NIRA/ui/orb_window.py) with layered 3D depth shading, counter-rotating orbital HUD rings & particles, acoustic waveform halo, Safe Mode hazard ring, persisted geometry/opacity, and `"Open Control Center"` / `"Reset Orb Layout"` context menu actions.
+  - Extended [`core/bridge.py`](file:///k:/VS%20codes'/NIRA/core/bridge.py) with `get_control_center_snapshot()` and safe control actions (goal cancellation, autonomy level, suggestion accept/dismiss, memory search, workflow run, Safe Mode toggle, Emergency Stop, `ToolExecutor`-routed perception grant/revoke, DB backup, Evolution rollback).
+  - Updated [`voice/pipeline.py`](file:///k:/VS%20codes'/NIRA/voice/pipeline.py) (`calculate_normalized_rms`, chunked `sd.OutputStream` amplitude emission, `ConcurrentSpeechPipeline.amplitude_changed`), [`voice/controller.py`](file:///k:/VS%20codes'/NIRA/voice/controller.py) (`on_amplitude` callback), and [`ui/chat_window.py`](file:///k:/VS%20codes'/NIRA/ui/chat_window.py) (`voice_amplitude_changed` signal, `[CTRL]` Control Center button, `EXECUTING` step status label).
+  - Added 8 unit/UI integration tests in [`tests/test_phase15_frontend.py`](file:///k:/VS%20codes'/NIRA/tests/test_phase15_frontend.py).
+
 ### Fixed
 - **Prevented Unsolicited Browser Launches on Conversational & Status Queries** *(uncommitted working tree)*:
   - Updated [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py) to initialize `WebResearchEngine(..., browser_fallback=None)` so background research does not open a visible Chromium browser window.

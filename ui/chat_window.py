@@ -86,6 +86,9 @@ class ApprovalWorker(QThread):
             result,
         )
 class NiraChatWindow(QWidget):
+    voice_amplitude_changed = pyqtSignal(float)
+    open_control_center_requested = pyqtSignal()
+
     BG = "#111111"
     PAPER = "#F0EEE5"
     INK = "#111111"
@@ -96,6 +99,7 @@ class NiraChatWindow(QWidget):
     def __init__(self, bridge):
         super().__init__()
         self.bridge = bridge
+        self.control_center = None
         self.old_pos = QPoint()
         self.worker = None
         self.speech_queue = []
@@ -105,6 +109,7 @@ class NiraChatWindow(QWidget):
         self.speech_controller = VoiceController(
             chat_handler=lambda _text: "",
             load_whisper=False,
+            on_amplitude=self._emit_voice_amplitude,
         )
         self.progress_stage = "READY"
         self.progress_dots = 0
@@ -205,6 +210,28 @@ class NiraChatWindow(QWidget):
             """
         )
 
+        self.ctrl_btn = QPushButton("[CTRL]")
+        self.ctrl_btn.setFixedSize(62, 32)
+        self.ctrl_btn.setToolTip("Open NIRA Control Center")
+        self.ctrl_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background: {self.BG};
+                color: {self.ACCENT};
+                border: 2px solid {self.BG};
+                border-radius: 0px;
+                font-family: Consolas;
+                font-size: 11px;
+                font-weight: bold;
+            }}
+            QPushButton:hover {{
+                background: {self.PAPER};
+                color: {self.INK};
+            }}
+            """
+        )
+        self.ctrl_btn.clicked.connect(self.open_control_center)
+
         close_btn = QPushButton("[X]")
         close_btn.setFixedSize(38, 32)
         close_btn.setStyleSheet(
@@ -231,6 +258,8 @@ class NiraChatWindow(QWidget):
         header_layout.addSpacing(6)
         header_layout.addWidget(self.status_label)
         header_layout.addSpacing(8)
+        header_layout.addWidget(self.ctrl_btn)
+        header_layout.addSpacing(4)
         header_layout.addWidget(close_btn)
         container_layout.addWidget(header)
 
@@ -546,6 +575,8 @@ class NiraChatWindow(QWidget):
             self.set_progress("READING")
         elif "summar" in desc:
             self.set_progress("PREPARING")
+        elif desc:
+            self.set_progress("EXECUTING")
 
     def _handle_event_user_message(self, event):
         if hasattr(event, "event_id"):
@@ -796,6 +827,9 @@ class NiraChatWindow(QWidget):
         self.speech_pipeline.pipeline_idle.connect(
             self.handle_pipeline_idle
         )
+        self.speech_pipeline.amplitude_changed.connect(
+            self._emit_voice_amplitude
+        )
         self.speech_pipeline.start()
         self.speech_worker = self.speech_pipeline
 
@@ -809,6 +843,25 @@ class NiraChatWindow(QWidget):
         self.worker.finished.connect(self._cleanup_chat_worker)
         self.worker.start()
 
+    def _emit_voice_amplitude(self, amplitude: float):
+        try:
+            self.voice_amplitude_changed.emit(max(0.0, min(1.0, float(amplitude))))
+        except RuntimeError:
+            pass
+
+    def open_control_center(self):
+        if self.receivers(self.open_control_center_requested) > 0:
+            self.open_control_center_requested.emit()
+            return
+        from ui.control_center import NiraControlCenterWindow
+
+        if self.control_center is None:
+            self.control_center = NiraControlCenterWindow(bridge=self.bridge)
+        self.control_center.refresh_all()
+        self.control_center.show()
+        self.control_center.raise_()
+        self.control_center.activateWindow()
+
     def _cleanup_chat_worker(self):
         if self.worker is not None and not self.worker.isRunning():
             self.worker = None
@@ -817,10 +870,11 @@ class NiraChatWindow(QWidget):
         self.bridge.current_state = "speaking"
 
     def handle_pipeline_speech_finished(self):
-        pass
+        self._emit_voice_amplitude(0.0)
 
     def handle_pipeline_idle(self):
         self.bridge.current_state = "idle"
+        self._emit_voice_amplitude(0.0)
         self.set_progress("READY")
         self.speech_worker = None
 
@@ -956,6 +1010,7 @@ class NiraChatWindow(QWidget):
             "READING": "READING SOURCES",
             "PREPARING": "PREPARING ANSWER",
             "GENERATING": "GENERATING RESPONSE",
+            "EXECUTING": "EXECUTING ACTION",
             "COMPLETE": "TASK COMPLETE",
         }
 
@@ -1008,6 +1063,9 @@ class NiraChatWindow(QWidget):
 
         if self.speech_pipeline is not None:
             self.speech_pipeline.stop()
+        if self.control_center is not None and self.control_center.isVisible():
+            self.control_center.close()
+        self._emit_voice_amplitude(0.0)
 
         self._unsubscribe_events()
         self.approval_timer.stop()

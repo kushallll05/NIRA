@@ -31,7 +31,8 @@ class VoiceController:
     EDGE_VOICE = "en-US-EmmaMultilingualNeural"
 
     
-    def __init__(self, chat_handler, model_path=None, load_whisper=True):
+    def __init__(self, chat_handler, model_path=None, load_whisper=True, on_amplitude=None):
+        self.on_amplitude = on_amplitude
         self.chat_handler = chat_handler
         self.stop_event = threading.Event()
         self.state = "idle"
@@ -446,6 +447,12 @@ class VoiceController:
                             data[:usable], dtype=np.int16
                         )
                         self.edge_audio_started.set()
+                        if self.on_amplitude is not None:
+                            try:
+                                from voice.pipeline import calculate_normalized_rms
+                                self.on_amplitude(calculate_normalized_rms(samples))
+                            except Exception:
+                                pass
                         output.write(samples)
 
             except Exception as exc:
@@ -455,6 +462,11 @@ class VoiceController:
                     flush=True,
                 )
             finally:
+                if self.on_amplitude is not None:
+                    try:
+                        self.on_amplitude(0.0)
+                    except Exception:
+                        pass
                 playback_finished.set()
 
         playback_thread = threading.Thread(

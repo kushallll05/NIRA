@@ -2,8 +2,27 @@ import re
 import time
 import queue
 import threading
+import numpy as np
 import sounddevice as sd
 from PyQt6.QtCore import QObject, pyqtSignal
+
+
+def calculate_normalized_rms(samples, gain: float = 3.5) -> float:
+    """Compute a normalized RMS amplitude in [0.0, 1.0] from PCM audio samples."""
+    if samples is None:
+        return 0.0
+    try:
+        arr = np.asarray(samples)
+    except Exception:
+        return 0.0
+    if arr.size == 0:
+        return 0.0
+    if np.issubdtype(arr.dtype, np.integer):
+        norm = arr.astype(np.float32) / 32768.0
+    else:
+        norm = arr.astype(np.float32)
+    rms = float(np.sqrt(np.mean(np.square(norm))))
+    return max(0.0, min(1.0, rms * gain))
 
 
 EMOJI_PATTERN = re.compile(
@@ -174,6 +193,7 @@ class AudioConsumerThread(threading.Thread):
         on_audio_start=None,
         on_audio_finish=None,
         on_timing=None,
+        on_amplitude=None,
         audio_player=None,
     ):
         super().__init__(name="NIRA-Audio-Consumer", daemon=True)
@@ -183,6 +203,7 @@ class AudioConsumerThread(threading.Thread):
         self.on_audio_start = on_audio_start
         self.on_audio_finish = on_audio_finish
         self.on_timing = on_timing
+        self.on_amplitude = on_amplitude
         self.audio_player = audio_player or getattr(voice_controller, "audio_player", None)
 
         self.first_token_time: float | None = None
@@ -260,6 +281,8 @@ class AudioConsumerThread(threading.Thread):
 
                 if self.audio_player is not None:
                     try:
+                        if self.on_amplitude:
+                            self.on_amplitude(calculate_normalized_rms(samples))
                         self.audio_player.play(samples, samplerate)
                     except Exception as exc:
                         print(
@@ -286,13 +309,23 @@ class AudioConsumerThread(threading.Thread):
 
                 if stream is not None:
                     try:
-                        stream.write(samples)
+                        # Write small sub-chunks so orb voice reactivity updates smoothly.
+                        slice_size = 1024
+                        for offset in range(0, len(samples), slice_size):
+                            if self.stop_event.is_set():
+                                break
+                            chunk = samples[offset : offset + slice_size]
+                            if self.on_amplitude:
+                                self.on_amplitude(calculate_normalized_rms(chunk))
+                            stream.write(chunk)
                     except Exception as exc:
                         print(
                             f"[TTS PLAYBACK ERROR] {type(exc).__name__}: {exc}",
                             flush=True,
                         )
                 else:
+                    if self.on_amplitude:
+                        self.on_amplitude(calculate_normalized_rms(samples))
                     time.sleep(min(0.05, len(samples) / samplerate))
 
         finally:
@@ -300,6 +333,11 @@ class AudioConsumerThread(threading.Thread):
                 try:
                     stream.stop()
                     stream.close()
+                except Exception:
+                    pass
+            if self.on_amplitude:
+                try:
+                    self.on_amplitude(0.0)
                 except Exception:
                     pass
             if self.on_audio_finish:
@@ -313,6 +351,7 @@ class ConcurrentSpeechPipeline(QObject):
     speech_finished = pyqtSignal()
     pipeline_idle = pyqtSignal()
     timing_measured = pyqtSignal(float)
+    amplitude_changed = pyqtSignal(float)
 
     def __init__(
         self,
@@ -322,6 +361,7 @@ class ConcurrentSpeechPipeline(QObject):
         on_speech_finished=None,
         on_idle=None,
         on_timing=None,
+        on_amplitude=None,
         audio_player=None,
     ):
         super().__init__()
@@ -331,6 +371,7 @@ class ConcurrentSpeechPipeline(QObject):
         self.on_speech_finished = on_speech_finished
         self.on_idle = on_idle
         self.on_timing = on_timing
+        self.on_amplitude = on_amplitude
         self.audio_player = audio_player or getattr(voice_controller, "audio_player", None)
 
         self.buffer = AdaptiveTextBuffer()
@@ -366,6 +407,7 @@ class ConcurrentSpeechPipeline(QObject):
             on_audio_start=self._handle_audio_start,
             on_audio_finish=self._handle_audio_finish,
             on_timing=self._handle_timing,
+            on_amplitude=self._handle_amplitude,
             audio_player=self.audio_player,
         )
 
@@ -410,10 +452,23 @@ class ConcurrentSpeechPipeline(QObject):
 
     def _handle_audio_finish(self):
         self.is_playing = False
+        self._handle_amplitude(0.0)
         if self.on_speech_finished:
             self.on_speech_finished()
         self.speech_finished.emit()
         self._check_idle()
+
+    def _handle_amplitude(self, amplitude: float):
+        clamped = max(0.0, min(1.0, float(amplitude)))
+        if self.on_amplitude:
+            try:
+                self.on_amplitude(clamped)
+            except Exception:
+                pass
+        try:
+            self.amplitude_changed.emit(clamped)
+        except RuntimeError:
+            pass
 
     def _handle_timing(self, ttfa: float):
         if self.on_timing:
@@ -454,6 +509,7 @@ class ConcurrentSpeechPipeline(QObject):
 
         self.is_generating = False
         self.is_playing = False
+        self._handle_amplitude(0.0)
         if self.bridge is not None:
             self.bridge.current_state = "idle"
 

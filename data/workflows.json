@@ -146,5 +146,79 @@
     "success_count": 0,
     "last_run": null,
     "success_rate": 1.0
+  },
+  {
+    "workflow_id": "a9a11bd5-4ff5-4f83-8937-cc28abfb4941",
+    "title": "Open Notepad and write",
+    "description": "Quick test flow",
+    "trigger_phrases": [
+      "open notepad"
+    ],
+    "parameters": [],
+    "steps": [
+      {
+        "step_id": "49e681d8-3c75-41a3-8584-1c7692a1f961",
+        "step_index": 1,
+        "description": "Launch application 'Notepad'",
+        "tool_name": "desktop.launch_app",
+        "tool_arguments": {
+          "app_name": "Notepad"
+        },
+        "condition": null
+      },
+      {
+        "step_id": "e690988e-4cd2-4c0d-b249-c270f316904e",
+        "step_index": 2,
+        "description": "Type text into active window",
+        "tool_name": "desktop.type_text",
+        "tool_arguments": {
+          "text": "Sample text"
+        },
+        "condition": null
+      }
+    ],
+    "tags": [],
+    "created_at": "2026-11-27T17:31:39.647425+00:00",
+    "run_count": 0,
+    "success_count": 0,
+    "last_run": null,
+    "success_rate": 1.0
+  },
+  {
+    "workflow_id": "ee09305c-56a6-47f0-a633-27cc4f342473",
+    "title": "Open Notepad and write",
+    "description": "Quick test flow",
+    "trigger_phrases": [
+      "open notepad"
+    ],
+    "parameters": [],
+    "steps": [
+      {
+        "step_id": "f5d71257-ef01-46b6-9ab9-6a30763b6aaf",
+        "step_index": 1,
+        "description": "Launch application 'Notepad'",
+        "tool_name": "desktop.launch_app",
+        "tool_arguments": {
+          "app_name": "Notepad"
+        },
+        "condition": null
+      },
+      {
+        "step_id": "54b472ea-eda6-4a52-8b80-3372a78710ee",
+        "step_index": 2,
+        "description": "Type text into active window",
+        "tool_name": "desktop.type_text",
+        "tool_arguments": {
+          "text": "Sample text"
+        },
+        "condition": null
+      }
+    ],
+    "tags": [],
+    "created_at": "2026-11-28T12:34:08.504518+00:00",
+    "run_count": 0,
+    "success_count": 0,
+    "last_run": null,
+    "success_rate": 1.0
   }
 ]

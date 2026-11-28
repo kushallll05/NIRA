@@ -723,5 +723,37 @@
     "error_message": null,
     "reflection_notes": "Executed 0/3 steps.",
     "timestamp": "2026-11-26T15:17:46.601438+00:00"
+  },
+  {
+    "entry_id": "631b6241-a09d-4af6-be84-d5842b31a9bd",
+    "goal_id": "3d67f298-7c25-4dc4-917e-fa0223a054a1",
+    "title": "Build Nira feature",
+    "outcome": "failure",
+    "duration_seconds": 0.0,
+    "plan_steps": [],
+    "successful_tools": [],
+    "failed_tools": [
+      ""
+    ],
+    "failed_step_description": "Understand the task",
+    "error_message": null,
+    "reflection_notes": "Executed 0/3 steps.",
+    "timestamp": "2026-11-27T17:31:58.455424+00:00"
+  },
+  {
+    "entry_id": "d4afe0f1-af7b-4974-a94a-1df9194abf6f",
+    "goal_id": "ea502164-b9f4-4180-81ce-541d99e9e575",
+    "title": "Build Nira feature",
+    "outcome": "failure",
+    "duration_seconds": 0.0,
+    "plan_steps": [],
+    "successful_tools": [],
+    "failed_tools": [
+      ""
+    ],
+    "failed_step_description": "Understand the task",
+    "error_message": null,
+    "reflection_notes": "Executed 0/3 steps.",
+    "timestamp": "2026-11-28T12:34:12.228137+00:00"
   }
 ]

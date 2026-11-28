@@ -11,8 +11,9 @@ flowchart TB
     User["User (Text / Voice / Orb / Browser UI)"]
 
     subgraph UI["Desktop & Web UI Layer (ui/)"]
-        Orb["NiraFloatingOrb (orb_window.py)"]
+        Orb["NiraFloatingOrb & UIPreferencesStore (orb_window.py, preferences.py)"]
         Chat["NiraChatWindow (chat_window.py)"]
+        Ctrl["NiraControlCenterWindow (control_center.py)"]
         WebUI["GuardianHTTPHandler (server.py)"]
         GUIBridge["GuardianUIBridge (guardian_bridge.py)"]
     end
@@ -68,7 +69,10 @@ flowchart TB
     User --> WebUI
 
     Orb --> Chat
+    Orb --> Ctrl
+    Chat --> Ctrl
     Chat --> Bridge
+    Ctrl --> Bridge
     Chat --> CSP
     CSP --> VC
     VC --> Bridge
@@ -127,7 +131,7 @@ flowchart TB
 | **`guardian/`** | `watchdog.py`, `supervisor.py`, `updater.py`, `health/monitor.py`, `integrity/checker.py`, `recovery/{coordinator,restart}.py`, `repair/manager.py`, `boundary/trust.py`, `audit/logger.py`, `evolution/{guard,journal}.py` | Independent runtime protection (`NiraGuardian`), external OS process monitor (`GuardianSupervisor`), disk checkpointed updates/rollback (`UpdateManager`), `TrustBoundary`, and secret-redacting `AuditLogger`. |
 | **`evolution/`** | `engine.py`, `models.py`, `sandbox/workspace.py`, `testing/runner.py`, `versions/registry.py` | Phase 14 Evolution Engine: isolated sandbox workspace, `pytest` runner, security review (`EvolutionGuard` + static dangerous-call checks), persistent `VersionRegistry`, and automatic health-check rollback. |
 | **`voice/`** | `controller.py`, `pipeline.py`, `run_voice.py` | Offline Whisper transcription (`faster-whisper`), Edge TTS + `pyttsx3` fallback, and `AdaptiveTextBuffer` concurrent streaming playback (`sounddevice`, `imageio-ffmpeg`). |
-| **`ui/`** | `orb_window.py`, `chat_window.py`, `guardian_bridge.py`, `server.py`, `static/{index.html,style.css,app.js}` | PyQt6 floating reactor orb (state glow, voice amplitude pulse, screen/cam LEDs), obsidian/lime HUD console, and local Guardian HTTP dashboard. |
+| **`ui/`** | `orb_window.py`, `chat_window.py`, `control_center.py`, `preferences.py`, `guardian_bridge.py`, `server.py`, `static/{index.html,style.css,app.js}` | PyQt6 holographic 3D/depth floating orb (audio-reactive waveform aura, persisted geometry/opacity, screen/cam LEDs), obsidian/lime HUD console, 4-tab Desktop Control Center, and local Guardian HTTP dashboard. |
 | **`config/`** | `permissions.json` | Risk-level and per-tool authorization rules (`safe`, `controlled`, `sensitive`, `critical`, `forbidden`). |
 | **Root** | `main.py`, `run_orb.py`, `requirements.txt`, `.env.example`, `VERSION` | Primary desktop entrypoint (`main.py`), standalone orb demo (`run_orb.py`), pinned dependencies, env template. |
 
