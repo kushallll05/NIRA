@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QPoint, QThread, QTimer, pyqtSignal
 
 import re
+import threading
 
 
 class ChatWorker(QThread):
@@ -22,11 +23,13 @@ class ChatWorker(QThread):
     speech_chunk_ready = pyqtSignal(str)
     finished_response = pyqtSignal(dict)
 
-    def __init__(self, bridge, user_text, speech_pipeline=None):
+    def __init__(self, bridge, user_text, speech_pipeline=None, audio=None, sample_rate: int = 16000):
         super().__init__()
         self.bridge = bridge
         self.user_text = user_text
         self.speech_pipeline = speech_pipeline
+        self.audio = audio
+        self.sample_rate = sample_rate
         self.speech_buffer = ""
         self.speech_enabled = True
 
@@ -36,15 +39,141 @@ class ChatWorker(QThread):
             if self.speech_pipeline is not None:
                 self.speech_pipeline.add_token(token)
 
-        result = self.bridge.process_command_stream(
-            self.user_text,
-            on_token,
-        )
+        if self.audio is not None and hasattr(self.bridge, "process_voice_command_stream"):
+            result = self.bridge.process_voice_command_stream(
+                self.user_text,
+                on_token,
+                audio=self.audio,
+                sample_rate=self.sample_rate,
+            )
+        else:
+            result = self.bridge.process_command_stream(
+                self.user_text,
+                on_token,
+            )
 
         if self.speech_pipeline is not None:
             self.speech_pipeline.finish_text()
 
         self.finished_response.emit(result)
+
+
+class MicWorker(QThread):
+    stage_changed = pyqtSignal(str)
+    captured = pyqtSignal(str, object, str)
+
+    def __init__(self, voice_controller):
+        super().__init__()
+        self.voice_controller = voice_controller
+
+    def run(self):
+        try:
+            if hasattr(self.voice_controller, "stop_event") and self.voice_controller.stop_event is not None:
+                self.voice_controller.stop_event.clear()
+            if (
+                getattr(self.voice_controller, "model", None) is None
+                and hasattr(self.voice_controller, "ensure_whisper_loaded")
+            ):
+                self.stage_changed.emit("LOADING VOICE")
+                self.voice_controller.ensure_whisper_loaded()
+            if (
+                hasattr(self.voice_controller, "stop_event")
+                and self.voice_controller.stop_event is not None
+                and self.voice_controller.stop_event.is_set()
+            ):
+                self.captured.emit("", None, "")
+                return
+            self.stage_changed.emit("LISTENING")
+            transcript, audio = self.voice_controller.listen_once_with_audio()
+            self.captured.emit(str(transcript or "").strip(), audio, "")
+        except Exception as exc:
+            self.captured.emit("", None, f"{type(exc).__name__}: {exc}")
+
+
+class WakeWordWorker(QThread):
+    stage_changed = pyqtSignal(str)
+    wake_triggered = pyqtSignal(str)
+    command_captured = pyqtSignal(str, object)
+    stopped_with_error = pyqtSignal(str)
+
+    def __init__(self, voice_controller, events=None, is_busy_fn=None):
+        super().__init__()
+        self.voice_controller = voice_controller
+        self.events = events
+        self.is_busy_fn = is_busy_fn or (lambda: False)
+        self._stop_requested = threading.Event()
+
+    def request_stop(self):
+        self._stop_requested.set()
+        if hasattr(self.voice_controller, "stop_event") and self.voice_controller.stop_event is not None:
+            self.voice_controller.stop_event.set()
+
+    def run(self):
+        wake_session = None
+        try:
+            if hasattr(self.voice_controller, "stop_event") and self.voice_controller.stop_event is not None:
+                self.voice_controller.stop_event.clear()
+            if (
+                getattr(self.voice_controller, "model", None) is None
+                and hasattr(self.voice_controller, "ensure_whisper_loaded")
+            ):
+                self.stage_changed.emit("LOADING VOICE")
+                self.voice_controller.ensure_whisper_loaded()
+            if self._stop_requested.is_set():
+                return
+            wake_session = self.voice_controller.create_wake_word_session(events=self.events)
+            while not self._stop_requested.is_set():
+                if self.is_busy_fn():
+                    self.msleep(150)
+                    continue
+                if hasattr(self.voice_controller, "stop_event") and self.voice_controller.stop_event is not None:
+                    self.voice_controller.stop_event.clear()
+                if not wake_session.is_active:
+                    self.stage_changed.emit("READY")
+                    audio = self.voice_controller._record_audio()
+                    if self._stop_requested.is_set():
+                        break
+                    if audio is None or getattr(audio, "size", 0) == 0:
+                        continue
+                    res = wake_session.process_standby_audio(
+                        audio,
+                        sample_rate=getattr(self.voice_controller, "SAMPLE_RATE", 16000),
+                    )
+                    if not res.detected:
+                        continue
+                    if res.trailing_command:
+                        wake_session.touch()
+                        self.command_captured.emit(res.trailing_command, audio)
+                    else:
+                        self.stage_changed.emit("LISTENING")
+                        self.wake_triggered.emit("wake")
+                else:
+                    returned, _reason = wake_session.check_active_transition("")
+                    if returned:
+                        self.stage_changed.emit("READY")
+                        continue
+                    self.stage_changed.emit("LISTENING")
+                    transcript, audio = self.voice_controller.listen_once_with_audio()
+                    if self._stop_requested.is_set():
+                        break
+                    if not transcript:
+                        returned, _reason = wake_session.check_active_transition("")
+                        if returned:
+                            self.stage_changed.emit("READY")
+                        continue
+                    returned, _reason = wake_session.check_active_transition(transcript)
+                    if returned:
+                        self.stage_changed.emit("READY")
+                        self.wake_triggered.emit("sleep")
+                        continue
+                    wake_session.touch()
+                    self.command_captured.emit(str(transcript).strip(), audio)
+        except Exception as exc:
+            if not self._stop_requested.is_set():
+                self.stopped_with_error.emit(f"{type(exc).__name__}: {exc}")
+        finally:
+            if wake_session is not None:
+                wake_session.deactivate(reason="shutdown")
 
 
 class SpeechWorker(QThread):
@@ -106,6 +235,10 @@ class NiraChatWindow(QWidget):
         self.speech_queue_active = False
         self.speech_worker = None
         self.speech_pipeline = None
+        self.mic_worker = None
+        self.wake_worker = None
+        self._mic_cancelled = False
+        self._resume_wake_after_turn = False
         self.speech_controller = VoiceController(
             chat_handler=lambda _text: "",
             load_whisper=False,
@@ -368,6 +501,9 @@ class NiraChatWindow(QWidget):
         composer_layout.setContentsMargins(12, 10, 12, 10)
         composer_layout.setSpacing(8)
 
+        composer_header = QHBoxLayout()
+        composer_header.setContentsMargins(0, 0, 0, 0)
+
         command_label = QLabel("INPUT / ENTER COMMAND")
         command_label.setStyleSheet(
             f"""
@@ -378,13 +514,26 @@ class NiraChatWindow(QWidget):
             border: none;
             """
         )
-        composer_layout.addWidget(command_label)
+        composer_header.addWidget(command_label)
+        composer_header.addStretch()
+
+        self.wake_btn = QPushButton("WAKE: OFF")
+        self.wake_btn.setCheckable(True)
+        self.wake_btn.setFixedHeight(22)
+        self.wake_btn.setToolTip(
+            "Toggle hands-free 'Hey Nira' wake-word standby listening"
+        )
+        self._apply_wake_button_style(False)
+        self.wake_btn.clicked.connect(self.toggle_wake_mode)
+        composer_header.addWidget(self.wake_btn)
+
+        composer_layout.addLayout(composer_header)
 
         input_row = QHBoxLayout()
         input_row.setSpacing(8)
 
         self.input_field = QLineEdit()
-        self.input_field.setPlaceholderText("Type your command...")
+        self.input_field.setPlaceholderText("Type or speak your command...")
         self.input_field.setMinimumHeight(42)
         self.input_field.setStyleSheet(
             f"""
@@ -404,6 +553,15 @@ class NiraChatWindow(QWidget):
         )
         self.input_field.returnPressed.connect(self.send_message)
         input_row.addWidget(self.input_field, 1)
+
+        self.mic_btn = QPushButton("MIC")
+        self.mic_btn.setFixedSize(72, 42)
+        self.mic_btn.setToolTip(
+            "Click to speak (Whisper STT + Speaker ID). Click again while listening to stop."
+        )
+        self._apply_mic_button_style(False)
+        self.mic_btn.clicked.connect(self.toggle_mic_capture)
+        input_row.addWidget(self.mic_btn)
 
         self.send_btn = QPushButton("SEND >")
         self.send_btn.setFixedSize(92, 42)
@@ -780,8 +938,274 @@ class NiraChatWindow(QWidget):
         self.refresh_approvals()
 
 
+    def _apply_mic_button_style(self, listening: bool):
+        if listening:
+            self.mic_btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: #FF3B30;
+                    color: #FFFFFF;
+                    border: 2px solid {self.INK};
+                    border-radius: 0px;
+                    font-family: Consolas;
+                    font-weight: bold;
+                    font-size: 12px;
+                }}
+                QPushButton:hover {{
+                    background: #D92B20;
+                    color: #FFFFFF;
+                }}
+                QPushButton:disabled {{
+                    background: {self.MUTED};
+                    color: {self.PAPER};
+                }}
+                """
+            )
+        else:
+            self.mic_btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: {self.BG};
+                    color: {self.ACCENT};
+                    border: 2px solid {self.INK};
+                    border-radius: 0px;
+                    font-family: Consolas;
+                    font-weight: bold;
+                    font-size: 12px;
+                }}
+                QPushButton:hover {{
+                    background: {self.INK};
+                    color: {self.PAPER};
+                    border: 2px solid {self.INK};
+                }}
+                QPushButton:disabled {{
+                    background: {self.MUTED};
+                    color: {self.PAPER};
+                }}
+                """
+            )
+
+    def _apply_wake_button_style(self, active: bool):
+        if active:
+            self.wake_btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: {self.ACCENT};
+                    color: {self.INK};
+                    border: 1px solid {self.INK};
+                    border-radius: 0px;
+                    font-family: Consolas;
+                    font-size: 9px;
+                    font-weight: bold;
+                    padding: 0 8px;
+                }}
+                QPushButton:hover {{
+                    background: {self.INK};
+                    color: {self.ACCENT};
+                }}
+                """
+            )
+        else:
+            self.wake_btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: {self.PAPER};
+                    color: {self.INK};
+                    border: 1px solid {self.MUTED};
+                    border-radius: 0px;
+                    font-family: Consolas;
+                    font-size: 9px;
+                    font-weight: bold;
+                    padding: 0 8px;
+                }}
+                QPushButton:hover {{
+                    background: {self.INK};
+                    color: {self.ACCENT};
+                }}
+                """
+            )
+
+    def _is_voice_busy(self) -> bool:
+        return bool(
+            (self.worker is not None and self.worker.isRunning())
+            or (self.mic_worker is not None and self.mic_worker.isRunning())
+            or (self.speech_pipeline is not None and self.speech_pipeline.isRunning())
+        )
+
+    def toggle_mic_capture(self):
+        if self.mic_worker is not None and self.mic_worker.isRunning():
+            self._mic_cancelled = True
+            if hasattr(self.speech_controller, "stop_event"):
+                self.speech_controller.stop_event.set()
+            self.mic_btn.setEnabled(False)
+            self.mic_btn.setText("...")
+            return
+
+        if self.worker is not None:
+            if self.worker.isRunning():
+                return
+            self.worker.wait()
+            self.worker = None
+
+        if self.speech_pipeline is not None and self.speech_pipeline.isRunning():
+            self.speech_pipeline.stop()
+
+        if self.wake_btn.isChecked() and self.wake_worker is not None:
+            self._resume_wake_after_turn = True
+            self._stop_wake_worker()
+
+        self._mic_cancelled = False
+        self.bridge.current_state = "listening"
+        self.input_field.setEnabled(False)
+        self.send_btn.setEnabled(False)
+        self.mic_btn.setText("STOP")
+        self._apply_mic_button_style(True)
+        self.set_progress("LISTENING")
+        self.progress_timer.start()
+
+        self.mic_worker = MicWorker(self.speech_controller)
+        self.mic_worker.stage_changed.connect(self.set_progress)
+        self.mic_worker.captured.connect(self._handle_mic_captured)
+        self.mic_worker.finished.connect(self._cleanup_mic_worker)
+        self.mic_worker.start()
+
+    def _cleanup_mic_worker(self):
+        if self.mic_worker is not None and not self.mic_worker.isRunning():
+            self.mic_worker = None
+
+    def _handle_mic_captured(self, transcript: str, audio, error_msg: str):
+        self.progress_timer.stop()
+        self.mic_btn.setEnabled(True)
+        self.mic_btn.setText("MIC")
+        self._apply_mic_button_style(False)
+        self.input_field.setEnabled(True)
+        self.send_btn.setEnabled(True)
+
+        clean_text = str(transcript or "").strip()
+        if error_msg:
+            self.bridge.current_state = "idle"
+            self.set_progress("READY")
+            self.append_system_msg(f"Voice input error: {error_msg}")
+            self._maybe_resume_wake()
+            return
+
+        if not clean_text:
+            self.bridge.current_state = "idle"
+            self.set_progress("READY")
+            if not self._mic_cancelled:
+                self.append_system_msg("No clear speech detected.")
+            self._maybe_resume_wake()
+            return
+
+        self._submit_user_message(clean_text, audio=audio)
+
+    def toggle_wake_mode(self, checked: bool):
+        if checked:
+            if self.mic_worker is not None and self.mic_worker.isRunning():
+                self.wake_btn.setChecked(False)
+                self.append_system_msg(
+                    "Finish active mic capture before enabling wake standby."
+                )
+                return
+            self._apply_wake_button_style(True)
+            self.wake_btn.setText("WAKE: ON")
+            self._start_wake_worker()
+        else:
+            self._resume_wake_after_turn = False
+            self._stop_wake_worker()
+            self._apply_wake_button_style(False)
+            self.wake_btn.setText("WAKE: OFF")
+            if not self._is_voice_busy():
+                self.bridge.current_state = "idle"
+                self.set_progress("READY")
+
+    def _start_wake_worker(self):
+        self._stop_wake_worker()
+        if hasattr(self.speech_controller, "stop_event"):
+            self.speech_controller.stop_event.clear()
+        events = getattr(getattr(self.bridge, "core", None), "events", None)
+        self.wake_worker = WakeWordWorker(
+            self.speech_controller,
+            events=events,
+            is_busy_fn=self._is_voice_busy,
+        )
+        self.wake_worker.stage_changed.connect(self._handle_wake_stage)
+        self.wake_worker.wake_triggered.connect(self._handle_wake_event)
+        self.wake_worker.command_captured.connect(self._handle_wake_command)
+        self.wake_worker.stopped_with_error.connect(self._handle_wake_error)
+        self.wake_worker.finished.connect(self._cleanup_wake_worker)
+        self.wake_worker.start()
+        self.set_progress("READY")
+
+    def _stop_wake_worker(self):
+        if self.wake_worker is not None:
+            self.wake_worker.request_stop()
+            if self.wake_worker.isRunning():
+                self.wake_worker.wait(2000)
+            self.wake_worker = None
+
+    def _cleanup_wake_worker(self):
+        if self.wake_worker is not None and not self.wake_worker.isRunning():
+            self.wake_worker = None
+
+    def _maybe_resume_wake(self):
+        if (
+            self._resume_wake_after_turn
+            and self.wake_btn.isChecked()
+            and self.wake_worker is None
+            and not self._is_voice_busy()
+        ):
+            self._resume_wake_after_turn = False
+            self._start_wake_worker()
+
+    def _handle_wake_stage(self, stage: str):
+        if self.worker is not None and self.worker.isRunning():
+            return
+        if self.mic_worker is not None and self.mic_worker.isRunning():
+            return
+        if stage == "LISTENING":
+            self.bridge.current_state = "listening"
+        elif stage == "READY" and not (
+            self.speech_pipeline is not None and self.speech_pipeline.isRunning()
+        ):
+            self.bridge.current_state = "idle"
+        self.set_progress(stage)
+
+    def _handle_wake_event(self, kind: str):
+        if kind == "wake":
+            self.bridge.current_state = "listening"
+            self.set_progress("LISTENING")
+            self.append_system_msg("Wake word detected. Listening...")
+        elif kind == "sleep":
+            self.bridge.current_state = "idle"
+            self.set_progress("READY")
+            self.append_system_msg("Returned to wake standby.")
+
+    def _handle_wake_command(self, transcript: str, audio):
+        if self.worker is not None and self.worker.isRunning():
+            return
+        clean_text = str(transcript or "").strip()
+        if clean_text:
+            self._submit_user_message(clean_text, audio=audio)
+
+    def _handle_wake_error(self, error_msg: str):
+        self._resume_wake_after_turn = False
+        self.wake_btn.setChecked(False)
+        self.wake_btn.setText("WAKE: OFF")
+        self._apply_wake_button_style(False)
+        self.bridge.current_state = "idle"
+        self.set_progress("READY")
+        self.append_system_msg(f"Wake standby error: {error_msg}")
+
     def send_message(self):
         user_text = self.input_field.text().strip()
+        if not user_text:
+            return
+        self.input_field.clear()
+        self._submit_user_message(user_text, audio=None)
+
+    def _submit_user_message(self, user_text: str, audio=None):
+        user_text = str(user_text or "").strip()
         if not user_text:
             return
 
@@ -805,8 +1229,8 @@ class NiraChatWindow(QWidget):
         self.scroll_to_bottom()
 
         self.response_started = False
-        self.input_field.clear()
         self.input_field.setEnabled(False)
+        self.mic_btn.setEnabled(False)
         self.send_btn.setEnabled(False)
         self.send_btn.setText("THINKING...")
 
@@ -833,11 +1257,19 @@ class NiraChatWindow(QWidget):
         self.speech_pipeline.start()
         self.speech_worker = self.speech_pipeline
 
-        self.worker = ChatWorker(
-            self.bridge,
-            user_text,
-            self.speech_pipeline,
-        )
+        if audio is not None:
+            self.worker = ChatWorker(
+                self.bridge,
+                user_text,
+                self.speech_pipeline,
+                audio=audio,
+            )
+        else:
+            self.worker = ChatWorker(
+                self.bridge,
+                user_text,
+                self.speech_pipeline,
+            )
         self.worker.token_received.connect(self.handle_token)
         self.worker.finished_response.connect(self.handle_finished)
         self.worker.finished.connect(self._cleanup_chat_worker)
@@ -877,6 +1309,7 @@ class NiraChatWindow(QWidget):
         self._emit_voice_amplitude(0.0)
         self.set_progress("READY")
         self.speech_worker = None
+        self._maybe_resume_wake()
 
     def handle_token(self, token):
         if not token:
@@ -920,6 +1353,7 @@ class NiraChatWindow(QWidget):
         self.scroll_to_bottom()
 
         self.input_field.setEnabled(True)
+        self.mic_btn.setEnabled(True)
         self.send_btn.setEnabled(True)
         self.send_btn.setText("SEND >")
         self.input_field.setFocus()
@@ -933,8 +1367,9 @@ class NiraChatWindow(QWidget):
             self.bridge.current_state = "idle"
             QTimer.singleShot(
                 1500,
-                lambda: self.set_progress("READY")
+                lambda: self.set_progress("READY") if self.progress_stage == "COMPLETE" else None
             )
+            self._maybe_resume_wake()
 
 
 
@@ -998,13 +1433,18 @@ class NiraChatWindow(QWidget):
 
     def update_progress(self):
         if self.progress_stage == "READY":
-            self.status_label.setText("● LOCAL SYSTEM")
+            if hasattr(self, "wake_btn") and self.wake_btn.isChecked():
+                self.status_label.setText("● WAKE STANDBY")
+            else:
+                self.status_label.setText("● LOCAL SYSTEM")
             return
 
         self.progress_dots = (self.progress_dots + 1) % 4
         dots = "." * self.progress_dots
 
         labels = {
+            "LOADING VOICE": "LOADING VOICE",
+            "LISTENING": "LISTENING",
             "THINKING": "ANALYZING INPUT",
             "SEARCHING": "SEARCHING THE WEB",
             "READING": "READING SOURCES",
@@ -1020,6 +1460,14 @@ class NiraChatWindow(QWidget):
 
 
     def closeEvent(self, event):
+        if self.wake_worker is not None:
+            self._stop_wake_worker()
+
+        if self.mic_worker is not None and self.mic_worker.isRunning():
+            if hasattr(self.speech_controller, "stop_event"):
+                self.speech_controller.stop_event.set()
+            self.mic_worker.wait(2000)
+
         if self.worker is not None and self.worker.isRunning():
             self.worker.wait(3000)
 

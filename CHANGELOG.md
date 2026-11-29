@@ -9,23 +9,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- **Phase 16 — Voice Identity & Offline Wake Word** *(uncommitted working tree)*:
+- **Phase 16 — Voice Identity, Offline Wake Word & Chat Screen Mic Controls** *(`4ca1eaa` + uncommitted UI enhancement)*:
   - Added [`security/authentication/speaker.py`](file:///k:/VS%20codes'/NIRA/security/authentication/speaker.py) (`VoiceprintFeatureExtractor`, `SpeakerProfile`, `VoiceVerificationResult`, `SpeakerVerifier`) and exported it in [`security/authentication/__init__.py`](file:///k:/VS%20codes'/NIRA/security/authentication/__init__.py): MFCC + pitch biometric voiceprint verification separated from Whisper STT, 5-attempts/60s lockout, silence/short-clip quality gating, and conservative EMA adaptation (`>= 0.90` confidence & `>= 35` active frames).
   - Added [`voice/wake_word.py`](file:///k:/VS%20codes'/NIRA/voice/wake_word.py) (`WakeDetectionResult`, `WakeWordDetector`, `WakeWordSession`): offline `"Hey Nira"` wake-word standby loop with RMS VAD energy gating, optional offline Vosk `KaldiRecognizer` / transcriber matching, trailing-command extraction, `"stop listening"` sleep phrases, and configurable inactivity timeout.
   - Added voice identity & wake events (`WAKE_WORD_DETECTED`, `VOICE_AUTH_VERIFIED`, `VOICE_AUTH_FAILED`, `VOICE_PROFILE_ENROLLED`) in [`core/events/types.py`](file:///k:/VS%20codes'/NIRA/core/events/types.py).
-  - Added `voice_auth_check` enforcement in [`tools/executor.py`](file:///k:/VS%20codes'/NIRA/tools/executor.py) (`execute()` / `execute_approved()`), goal-ID tracking in [`autonomy/internal_loop.py`](file:///k:/VS%20codes'/NIRA/autonomy/internal_loop.py), and `NiraCore` voice verification, enrollment, PIN-fallback unlock, and `process_voice_command()` methods in [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py).
-  - Updated [`voice/controller.py`](file:///k:/VS%20codes'/NIRA/voice/controller.py) (`listen_once_with_audio`, `create_wake_word_session`, `run_hands_free`) and [`voice/run_voice.py`](file:///k:/VS%20codes'/NIRA/voice/run_voice.py) (`--hands-free` / `--wake-word`).
-  - Added `voice_identity` snapshot & PIN-unlock / clear-profile endpoints in [`core/bridge.py`](file:///k:/VS%20codes'/NIRA/core/bridge.py) and the `VOICE IDENTITY & PIN FALLBACK` panel in [`ui/control_center.py`](file:///k:/VS%20codes'/NIRA/ui/control_center.py).
-  - Added [`tests/test_phase16_voice_identity.py`](file:///k:/VS%20codes'/NIRA/tests/test_phase16_voice_identity.py) and isolated `SpeakerVerifier.DEFAULT_STORAGE_PATH` in [`tests/conftest.py`](file:///k:/VS%20codes'/NIRA/tests/conftest.py).
+  - Added `voice_auth_check` enforcement in [`tools/executor.py`](file:///k:/VS%20codes'/NIRA/tools/executor.py) (`execute()` / `execute_approved()`), goal-ID tracking in [`autonomy/internal_loop.py`](file:///k:/VS%20codes'/NIRA/autonomy/internal_loop.py), and `NiraCore` voice verification, enrollment, PIN-fallback unlock, `process_voice_command()`, and `process_voice_command_stream()` in [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py).
+  - Updated [`voice/controller.py`](file:///k:/VS%20codes'/NIRA/voice/controller.py) (`ensure_whisper_loaded`, `listen_once_with_audio`, `create_wake_word_session`, `run_hands_free`) and [`voice/run_voice.py`](file:///k:/VS%20codes'/NIRA/voice/run_voice.py) (`--hands-free` / `--wake-word`).
+  - Added `voice_identity` snapshot, `process_voice_command_stream()`, & PIN-unlock / clear-profile endpoints in [`core/bridge.py`](file:///k:/VS%20codes'/NIRA/core/bridge.py) and the `VOICE IDENTITY & PIN FALLBACK` panel in [`ui/control_center.py`](file:///k:/VS%20codes'/NIRA/ui/control_center.py).
+  - Updated [`ui/chat_window.py`](file:///k:/VS%20codes'/NIRA/ui/chat_window.py) *(uncommitted working tree)* with Chat Screen `[MIC]` push-to-talk capture (`MicWorker`, lazy `VoiceController.ensure_whisper_loaded()`, streaming voice auth via `ChatWorker`) and `[WAKE: OFF]` hands-free `"Hey Nira"` standby toggle (`WakeWordWorker`).
+  - Added 10 tests in [`tests/test_phase16_voice_identity.py`](file:///k:/VS%20codes'/NIRA/tests/test_phase16_voice_identity.py) and isolated `SpeakerVerifier.DEFAULT_STORAGE_PATH` in [`tests/conftest.py`](file:///k:/VS%20codes'/NIRA/tests/conftest.py).
 
 ### Changed
-- **Version Single Source of Truth** *(uncommitted working tree)*:
+- **Version Single Source of Truth** *(`4ca1eaa`)*:
   - Updated [`core/identity/identity.py`](file:///k:/VS%20codes'/NIRA/core/identity/identity.py) (`read_app_version()`) so `NiraIdentity.version` dynamically loads root [`VERSION`](file:///k:/VS%20codes'/NIRA/VERSION) (`1.6.0`) and shared it in [`core/bridge.py`](file:///k:/VS%20codes'/NIRA/core/bridge.py).
-- **Test Persistence Isolation** *(uncommitted working tree)*:
+- **Test Persistence Isolation** *(`4ca1eaa`)*:
   - Added [`tests/conftest.py`](file:///k:/VS%20codes'/NIRA/tests/conftest.py) and [`tests/test_identity_and_isolation.py`](file:///k:/VS%20codes'/NIRA/tests/test_identity_and_isolation.py) routing default `data/` persistence paths into `tmp_path` so running `pytest` leaves tracked runtime data untouched.
 
 ### Fixed
-- **Audit Redaction, Control Center Audit Display & Browser Shutdown Cleanup** *(uncommitted working tree)*:
+- **Audit Redaction, Control Center Audit Display & Browser Shutdown Cleanup** *(`4ca1eaa`)*:
   - Fixed `AuditLogger.redact()` in [`guardian/audit/logger.py`](file:///k:/VS%20codes'/NIRA/guardian/audit/logger.py) to return non-string primitives (`bool`, `int`, `None`) instead of implicitly returning `None`.
   - Fixed [`ui/control_center.py`](file:///k:/VS%20codes'/NIRA/ui/control_center.py) audit log rendering to read nested `rec["data"]` fields (`tool_name`, `success`, `error`) and component/risk fallbacks.
   - Updated `NiraCore.stop()` in [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py) to close active `BrowserController` sessions cleanly on shutdown.

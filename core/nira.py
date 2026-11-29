@@ -1116,13 +1116,14 @@ class NiraCore:
         )
         return snap
 
-    def process_voice_command(
+    def _execute_voice_turn(
         self,
         transcript: str,
         audio: Any = None,
         sample_rate: int = 16000,
+        on_token=None,
     ) -> str:
-        """Process transcribed voice speech with separate biometric speaker verification."""
+        """Process transcribed voice speech with biometric verification and optional streaming."""
         self.state.update_interaction()
         clean_text = str(transcript or "").strip()
         if not clean_text:
@@ -1193,6 +1194,10 @@ class NiraCore:
 
             if created_goal is not None:
                 response = self._respond_to_action(clean_text, created_goal)
+                if on_token is not None:
+                    on_token(response)
+            elif on_token is not None:
+                response = self.cognitive_engine.respond_stream(clean_text, on_token)
             else:
                 response = self.cognitive_engine.respond(clean_text)
         finally:
@@ -1210,4 +1215,33 @@ class NiraCore:
             )
         )
         return response
+
+    def process_voice_command(
+        self,
+        transcript: str,
+        audio: Any = None,
+        sample_rate: int = 16000,
+    ) -> str:
+        """Process transcribed voice speech with separate biometric speaker verification."""
+        return self._execute_voice_turn(
+            transcript,
+            audio=audio,
+            sample_rate=sample_rate,
+            on_token=None,
+        )
+
+    def process_voice_command_stream(
+        self,
+        transcript: str,
+        on_token,
+        audio: Any = None,
+        sample_rate: int = 16000,
+    ) -> str:
+        """Stream response tokens for transcribed voice speech with speaker verification."""
+        return self._execute_voice_turn(
+            transcript,
+            audio=audio,
+            sample_rate=sample_rate,
+            on_token=on_token,
+        )
 

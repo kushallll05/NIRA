@@ -23,6 +23,7 @@ from memory.store import MemoryStore
 from security.authentication.speaker import SpeakerVerifier
 from tools.base import Tool
 from tools.result import ToolResult
+from ui.chat_window import NiraChatWindow
 from ui.control_center import NiraControlCenterWindow
 from voice.controller import VoiceController
 from voice.wake_word import WakeWordDetector, WakeWordSession
@@ -431,3 +432,110 @@ def test_async_runtime_internal_loop_enforces_unauthenticated_voice_goal_block(t
     assert cycle.execution_result.success is False
     assert cycle.execution_result.last_result.data["authorization_status"] == "voice_auth_failed"
     assert nira.runtime.internal_loop._current_executing_goal_id is None
+
+
+def test_chat_window_mic_button_capture_and_streaming_voice_auth(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    store = MemoryStore(database_path=str(tmp_path / "chat_mic.db"))
+    nira = NiraCore(model=_FakeActionModel(), memory_store=store)
+    nira.tool_registry.register(_DummyControlledTool())
+    nira.enroll_speaker_voice([_primary_speaker_audio()], speaker_name="Kushal")
+    bridge = NiraCoreBridge(core=nira)
+
+    window = NiraChatWindow(bridge)
+    assert window.mic_btn.text() == "MIC"
+    assert window.wake_btn.text() == "WAKE: OFF"
+
+    # Mock lazy Whisper initialization & mic capture with owner voice
+    owner_audio = _primary_speaker_audio(phase=0.3)
+    ensure_calls = []
+
+    def fake_ensure():
+        ensure_calls.append(True)
+        window.speech_controller.model = MagicMock()
+        return window.speech_controller.model
+
+    window.speech_controller.ensure_whisper_loaded = fake_ensure
+    window.speech_controller.listen_once_with_audio = lambda: ("hello from my mic", owner_audio)
+    # Prevent actual network Edge-TTS calls in ConcurrentSpeechPipeline during headless test
+    window.speech_controller.synthesize_chunk = lambda _txt: np.zeros(240, dtype=np.int16)
+
+    window.toggle_mic_capture()
+    deadline = 50
+    while (window.mic_worker is not None or window.worker is not None) and deadline > 0:
+        app.processEvents()
+        app.thread().msleep(30)
+        deadline -= 1
+    app.processEvents()
+
+    assert len(ensure_calls) == 1
+    html = window.chat_display.toHtml()
+    assert "hello from my mic" in html
+    assert "Hello from Nira." in html
+    assert nira.voice_identity_status()["last_authenticated"] is True
+    assert window.mic_btn.text() == "MIC"
+    assert window.mic_btn.isEnabled() is True
+
+    # Test empty mic recording recovery & error handling cleanly reset state
+    window._handle_mic_captured("", None, "No microphone detected")
+    assert window.bridge.current_state == "idle"
+    assert "Voice input error: No microphone detected" in window.chat_display.toHtml()
+
+    if window.speech_pipeline is not None:
+        window.speech_pipeline.stop()
+    window.close()
+    app.processEvents()
+
+
+def test_chat_window_wake_button_standby_toggle_and_command_dispatch(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    store = MemoryStore(database_path=str(tmp_path / "chat_wake.db"))
+    nira = NiraCore(model=_FakeActionModel(), memory_store=store)
+    bridge = NiraCoreBridge(core=nira)
+    window = NiraChatWindow(bridge)
+
+    wave_ok = _primary_speaker_audio()
+    transcriptions = iter(["Hey Nira what time is it"])
+    window.speech_controller.model = MagicMock()
+    window.speech_controller.transcribe_audio = lambda _a, sample_rate=16000: next(transcriptions, "")
+    window.speech_controller.synthesize_chunk = lambda _txt: np.zeros(240, dtype=np.int16)
+
+    calls = [0]
+
+    def fake_record():
+        calls[0] += 1
+        if calls[0] == 1:
+            return wave_ok
+        window.speech_controller.stop_event.wait(0.2)
+        return None
+
+    window.speech_controller._record_audio = fake_record
+
+    window.wake_btn.setChecked(True)
+    window.toggle_wake_mode(True)
+    assert window.wake_btn.text() == "WAKE: ON"
+
+    deadline = 60
+    while "what time is it" not in window.chat_display.toHtml() and deadline > 0:
+        app.processEvents()
+        app.thread().msleep(30)
+        deadline -= 1
+
+    # Wait briefly for reply completion
+    deadline = 50
+    while window.worker is not None and deadline > 0:
+        app.processEvents()
+        app.thread().msleep(30)
+        deadline -= 1
+    app.processEvents()
+
+    assert "what time is it" in window.chat_display.toHtml()
+    window.wake_btn.setChecked(False)
+    window.toggle_wake_mode(False)
+    assert window.wake_btn.text() == "WAKE: OFF"
+    assert window.wake_worker is None
+
+    if window.speech_pipeline is not None:
+        window.speech_pipeline.stop()
+    window.close()
+    app.processEvents()

@@ -63,33 +63,49 @@ class NiraCoreBridge:
             "error": result.error,
         }
 
+    def _run_stream(self, executor_fn) -> dict:
+        self.current_state = "thinking"
+        try:
+            response_text = executor_fn()
+            self.current_state = "speaking"
+            return {
+                "state": self.current_state,
+                "response": response_text,
+            }
+        except Exception as exc:
+            self.current_state = "idle"
+            return {
+                "state": self.current_state,
+                "response": f"Nira encountered an error: {exc}",
+            }
+
     def process_command_stream(
         self,
         user_prompt: str,
         on_token,
     ) -> dict:
-        self.current_state = "thinking"
+        return self._run_stream(
+            lambda: self.core.chat_stream(user_prompt, on_token)
+        )
 
-        try:
-            response_text = self.core.chat_stream(
-                user_prompt,
-                on_token,
+    def process_voice_command_stream(
+        self,
+        transcript: str,
+        on_token,
+        audio: Any = None,
+        sample_rate: int = 16000,
+    ) -> dict:
+        """Stream response tokens for a voice command with biometric speaker verification."""
+        if hasattr(self.core, "process_voice_command_stream"):
+            return self._run_stream(
+                lambda: self.core.process_voice_command_stream(
+                    transcript,
+                    on_token,
+                    audio=audio,
+                    sample_rate=sample_rate,
+                )
             )
-
-            self.current_state = "speaking"
-
-            return {
-                "state": self.current_state,
-                "response": response_text,
-            }
-
-        except Exception as exc:
-            self.current_state = "idle"
-
-            return {
-                "state": self.current_state,
-                "response": f"Nira encountered an error: {exc}",
-            }
+        return self.process_command_stream(transcript, on_token)
 
     def get_conversation_history(self) -> list:
         if hasattr(self.core, "conversation") and self.core.conversation:

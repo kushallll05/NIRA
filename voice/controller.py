@@ -34,7 +34,9 @@ class VoiceController:
     def __init__(self, chat_handler, model_path=None, load_whisper=True, on_amplitude=None):
         self.on_amplitude = on_amplitude
         self.chat_handler = chat_handler
+        self.model_path = model_path
         self.stop_event = threading.Event()
+        self._whisper_lock = threading.Lock()
         self.state = "idle"
         self.edge_voice = self.EDGE_VOICE
         self.model = None
@@ -42,13 +44,7 @@ class VoiceController:
         self._last_recorded_audio = None
 
         if load_whisper:
-            print("Voice: loading Whisper model...", flush=True)
-            self.model = WhisperModel(
-                str(model_path or self.MODEL_NAME),
-                device="cpu",
-                compute_type="int8",
-                download_root=self.MODEL_CACHE,
-            )
+            self.ensure_whisper_loaded()
 
         # Offline fallback.
         try:
@@ -65,6 +61,21 @@ class VoiceController:
         except Exception as exc:
             self.pygame_ready = False
             print(f"Audio playback initialization failed: {exc}")
+
+    def ensure_whisper_loaded(self):
+        """Lazily load the Faster-Whisper STT model when voice capture is used."""
+        if self.model is not None:
+            return self.model
+        with self._whisper_lock:
+            if self.model is None:
+                print("Voice: loading Whisper model...", flush=True)
+                self.model = WhisperModel(
+                    str(self.model_path or self.MODEL_NAME),
+                    device="cpu",
+                    compute_type="int8",
+                    download_root=self.MODEL_CACHE,
+                )
+        return self.model
 
     def _configure_offline_voice(self):
         """Prefer a likely female Windows voice for offline speech."""

@@ -93,7 +93,7 @@ Priorities: **P0** (Required for v1.0 release), **P1** (Important / core complet
 | ID | Priority | Requirement | Acceptance Criteria | Status |
 |----|----------|-------------|---------------------|--------|
 | FR-040 | P0 | Non-blocking PyQt6 Orb + Chat Console | `ChatWorker`, `SpeechWorker`, `ApprovalWorker`, and `ConcurrentSpeechPipeline` run off the main Qt thread. | Implemented |
-| FR-041 | P0 | Voice STT & streaming TTS | `VoiceController` (Faster-Whisper + Edge TTS + `pyttsx3` fallback) speaks responses cleanly. | Implemented |
+| FR-041 | P0 | Voice STT & streaming TTS | `VoiceController` (Faster-Whisper + Edge TTS + `pyttsx3` fallback) with Chat Screen `[MIC]` push-to-talk + `[WAKE]` hands-free controls speaks responses cleanly. | Implemented |
 | FR-042 | P1 | Advanced Frontend Control Center & Audio-Reactive HUD | Full desktop panel for goals, plan steps, memory inspector, Guardian/Evolution controls, persisted orb layout, and live TTS amplitude binding. | Implemented |
 | FR-043 | P2 | Dedicated offline wake word & speaker verification | Always-idle local `"Hey Nira"` standby wake-word loop (`WakeWordDetector`, `WakeWordSession`, `"stop listening"` / timeout) and MFCC biometric `SpeakerVerifier` separate from STT, with `ToolExecutor` enforcement, PIN fallback (`AuthSession`), and Control Center panel. | Implemented |
 

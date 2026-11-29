@@ -22,7 +22,7 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Phase 13 — Guardian**: `NiraGuardian`, `HealthMonitor`, `IntegrityChecker`, `RecoveryCoordinator`, `SelfRepairManager`, `UpdateManager`, `GuardianSupervisor` (external watchdog + crash-loop `--safe-mode`), `GuardianUIBridge`, HTTP server (`ui/server.py`).
 - [x] **Phase 14 — Evolution Engine**: `EvolutionEngine`, `SandboxWorkspace`, `SandboxTestRunner`, `VersionRegistry`, static + `EvolutionGuard` checks, health-check auto-rollback.
 - [x] **Phase 15 — Advanced Frontend**: Unified 4-tab Desktop Control Center (`NiraControlCenterWindow`), live TTS PCM RMS amplitude binding (`voice/pipeline.py` -> `NiraFloatingOrb`), richer 3D/depth orb visuals, and persisted orb layout (`UIPreferencesStore`).
-- [x] **Phase 16 — Voice Identity & Wake Word**: Offline `"Hey Nira"` standby wake-word session (`WakeWordDetector`, `WakeWordSession`, `"stop listening"` / inactivity timeout), MFCC biometric `SpeakerVerifier` separate from Whisper STT (`security/authentication/speaker.py`), `ToolExecutor.voice_auth_check` gating + PIN fallback (`AuthSession`), `voice/run_voice.py --hands-free` / `--wake-word`, and Control Center Voice Identity panel.
+- [x] **Phase 16 — Voice Identity & Wake Word**: Offline `"Hey Nira"` standby wake-word session (`WakeWordDetector`, `WakeWordSession`, `"stop listening"` / inactivity timeout), MFCC biometric `SpeakerVerifier` separate from Whisper STT (`security/authentication/speaker.py`), `ToolExecutor.voice_auth_check` gating + PIN fallback (`AuthSession`), `voice/run_voice.py --hands-free` / `--wake-word`, Chat Screen `[MIC]` push-to-talk & `[WAKE]` standby buttons ([ui/chat_window.py](file:///k:/VS%20codes'/NIRA/ui/chat_window.py)), and Control Center Voice Identity panel.
 
 ---
 
@@ -31,14 +31,15 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Commit web/cognition chrome-hijack fix & initial docs**: Committed in `bdea332`.
 - [x] **Commit Phase 15 Advanced Frontend**: Committed in `4bf6af4`.
 - [x] **Reconcile root `VERSION` vs `NiraIdentity.version`**: `read_app_version()` in [core/identity/identity.py](file:///k:/VS%20codes'/NIRA/core/identity/identity.py) reads `VERSION` (`1.6.0`) directly and is shared by [core/bridge.py](file:///k:/VS%20codes'/NIRA/core/bridge.py).
-- [ ] **Commit Host Readiness, Fault Fixes & Phase 16**: Stage and commit [core/identity/identity.py](file:///k:/VS%20codes'/NIRA/core/identity/identity.py), [core/bridge.py](file:///k:/VS%20codes'/NIRA/core/bridge.py), [core/nira.py](file:///k:/VS%20codes'/NIRA/core/nira.py), [core/events/types.py](file:///k:/VS%20codes'/NIRA/core/events/types.py), [tools/executor.py](file:///k:/VS%20codes'/NIRA/tools/executor.py), [autonomy/internal_loop.py](file:///k:/VS%20codes'/NIRA/autonomy/internal_loop.py), [guardian/audit/logger.py](file:///k:/VS%20codes'/NIRA/guardian/audit/logger.py), `security/authentication/` (`speaker.py`, `__init__.py`), `voice/` (`wake_word.py`, `controller.py`, `run_voice.py`), [ui/control_center.py](file:///k:/VS%20codes'/NIRA/ui/control_center.py), [tests/conftest.py](file:///k:/VS%20codes'/NIRA/tests/conftest.py), [tests/test_identity_and_isolation.py](file:///k:/VS%20codes'/NIRA/tests/test_identity_and_isolation.py), [tests/test_phase16_voice_identity.py](file:///k:/VS%20codes'/NIRA/tests/test_phase16_voice_identity.py), updated regression tests, and synced docs cleanly.
+- [x] **Commit Host Readiness, Fault Fixes & Phase 16 core**: Committed in `4ca1eaa`.
+- [ ] **Commit Chat Screen Mic & Wake UI**: Stage and commit [voice/controller.py](file:///k:/VS%20codes'/NIRA/voice/controller.py), [core/nira.py](file:///k:/VS%20codes'/NIRA/core/nira.py), [core/bridge.py](file:///k:/VS%20codes'/NIRA/core/bridge.py), [ui/chat_window.py](file:///k:/VS%20codes'/NIRA/ui/chat_window.py), [tests/test_phase16_voice_identity.py](file:///k:/VS%20codes'/NIRA/tests/test_phase16_voice_identity.py), and synced docs (`PRD.md`, `TASKS.md`, `CHANGELOG.md`, `STATE.md`).
 
 ---
 
 ## P0 Backlog (Required for v1.0 Live Acceptance)
 
 - [x] **Execute live Playwright integration suite outside sandbox**: Verified `tests/test_browser_*_integration.py`, `test_browser_history.py`, `test_browser_tab_list.py`, and `test_browser_tabs.py` on Windows host with live Chrome (`8 passed` across the 7 browser integration files).
-- [x] **Execute Guardian HTTP server tests outside sandbox**: Verified all 6 tests in [tests/test_guardian_ui_server.py](file:///k:/VS%20codes'/NIRA/tests/test_guardian_ui_server.py) on Windows host (`6 passed`; combined host integration run: `14 passed in 19.32s`).
+- [x] **Execute Guardian HTTP server tests outside sandbox**: Verified all 6 tests in [tests/test_guardian_ui_server.py](file:///k:/VS%20codes'/NIRA/tests/test_guardian_ui_server.py) on Windows host (`6 passed`; combined host integration run: `14 passed in 17.95s`).
 - [ ] **Complete manual live desktop acceptance checklist (Release Criteria Section 7 and UC-01..UC-09 in PRD.md)**:
   - [ ] Verify repeated `Open YouTube` reuse and YouTube search routing in live Chrome.
   - [ ] Verify compound command execution order (`open X and search Y`).
