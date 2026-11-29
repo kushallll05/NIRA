@@ -2,37 +2,51 @@
 
 All notable changes to the NIRA project are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version metadata note: the root [`VERSION`](file:///k:/VS%20codes'/NIRA/VERSION) file tracks `1.6.0`, while `NiraIdentity.version` in [`core/identity/identity.py`](file:///k:/VS%20codes'/NIRA/core/identity/identity.py) currently defaults to `0.1.0`. Milestones prior to `1.6.0` are grouped chronologically from git commit history (`0048ed5` on `2026-10-03` through `74f2b2b` on `2026-11-27`).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Root [`VERSION`](file:///k:/VS%20codes'/NIRA/VERSION) and `NiraIdentity` share `1.6.0`. Milestones prior to `1.6.0` are grouped chronologically from git commit history (`0048ed5` on `2026-10-03` onward).
 
 ---
 
 ## [Unreleased]
 
 ### Added
-- **Phase 15 — Advanced Frontend** *(uncommitted working tree)*:
+- **Phase 16 — Voice Identity & Offline Wake Word** *(uncommitted working tree)*:
+  - Added [`security/authentication/speaker.py`](file:///k:/VS%20codes'/NIRA/security/authentication/speaker.py) (`VoiceprintFeatureExtractor`, `SpeakerProfile`, `VoiceVerificationResult`, `SpeakerVerifier`) and exported it in [`security/authentication/__init__.py`](file:///k:/VS%20codes'/NIRA/security/authentication/__init__.py): MFCC + pitch biometric voiceprint verification separated from Whisper STT, 5-attempts/60s lockout, silence/short-clip quality gating, and conservative EMA adaptation (`>= 0.90` confidence & `>= 35` active frames).
+  - Added [`voice/wake_word.py`](file:///k:/VS%20codes'/NIRA/voice/wake_word.py) (`WakeDetectionResult`, `WakeWordDetector`, `WakeWordSession`): offline `"Hey Nira"` wake-word standby loop with RMS VAD energy gating, optional offline Vosk `KaldiRecognizer` / transcriber matching, trailing-command extraction, `"stop listening"` sleep phrases, and configurable inactivity timeout.
+  - Added voice identity & wake events (`WAKE_WORD_DETECTED`, `VOICE_AUTH_VERIFIED`, `VOICE_AUTH_FAILED`, `VOICE_PROFILE_ENROLLED`) in [`core/events/types.py`](file:///k:/VS%20codes'/NIRA/core/events/types.py).
+  - Added `voice_auth_check` enforcement in [`tools/executor.py`](file:///k:/VS%20codes'/NIRA/tools/executor.py) (`execute()` / `execute_approved()`), goal-ID tracking in [`autonomy/internal_loop.py`](file:///k:/VS%20codes'/NIRA/autonomy/internal_loop.py), and `NiraCore` voice verification, enrollment, PIN-fallback unlock, and `process_voice_command()` methods in [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py).
+  - Updated [`voice/controller.py`](file:///k:/VS%20codes'/NIRA/voice/controller.py) (`listen_once_with_audio`, `create_wake_word_session`, `run_hands_free`) and [`voice/run_voice.py`](file:///k:/VS%20codes'/NIRA/voice/run_voice.py) (`--hands-free` / `--wake-word`).
+  - Added `voice_identity` snapshot & PIN-unlock / clear-profile endpoints in [`core/bridge.py`](file:///k:/VS%20codes'/NIRA/core/bridge.py) and the `VOICE IDENTITY & PIN FALLBACK` panel in [`ui/control_center.py`](file:///k:/VS%20codes'/NIRA/ui/control_center.py).
+  - Added [`tests/test_phase16_voice_identity.py`](file:///k:/VS%20codes'/NIRA/tests/test_phase16_voice_identity.py) and isolated `SpeakerVerifier.DEFAULT_STORAGE_PATH` in [`tests/conftest.py`](file:///k:/VS%20codes'/NIRA/tests/conftest.py).
+
+### Changed
+- **Version Single Source of Truth** *(uncommitted working tree)*:
+  - Updated [`core/identity/identity.py`](file:///k:/VS%20codes'/NIRA/core/identity/identity.py) (`read_app_version()`) so `NiraIdentity.version` dynamically loads root [`VERSION`](file:///k:/VS%20codes'/NIRA/VERSION) (`1.6.0`) and shared it in [`core/bridge.py`](file:///k:/VS%20codes'/NIRA/core/bridge.py).
+- **Test Persistence Isolation** *(uncommitted working tree)*:
+  - Added [`tests/conftest.py`](file:///k:/VS%20codes'/NIRA/tests/conftest.py) and [`tests/test_identity_and_isolation.py`](file:///k:/VS%20codes'/NIRA/tests/test_identity_and_isolation.py) routing default `data/` persistence paths into `tmp_path` so running `pytest` leaves tracked runtime data untouched.
+
+### Fixed
+- **Audit Redaction, Control Center Audit Display & Browser Shutdown Cleanup** *(uncommitted working tree)*:
+  - Fixed `AuditLogger.redact()` in [`guardian/audit/logger.py`](file:///k:/VS%20codes'/NIRA/guardian/audit/logger.py) to return non-string primitives (`bool`, `int`, `None`) instead of implicitly returning `None`.
+  - Fixed [`ui/control_center.py`](file:///k:/VS%20codes'/NIRA/ui/control_center.py) audit log rendering to read nested `rec["data"]` fields (`tool_name`, `success`, `error`) and component/risk fallbacks.
+  - Updated `NiraCore.stop()` in [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py) to close active `BrowserController` sessions cleanly on shutdown.
+  - Added regression assertions in [`tests/test_guardian_security.py`](file:///k:/VS%20codes'/NIRA/tests/test_guardian_security.py) and [`tests/test_phase15_frontend.py`](file:///k:/VS%20codes'/NIRA/tests/test_phase15_frontend.py).
+
+---
+
+## [1.6.0] - 2026-11-28
+
+Covers repository commits `0c27ded` through `4bf6af4` (`2026-11-23` to `2026-11-28`).
+
+### Added
+- **Phase 15 — Advanced Frontend (`4bf6af4`)**:
   - Added [`ui/preferences.py`](file:///k:/VS%20codes'/NIRA/ui/preferences.py) (`OrbPreferences`, `UIPreferencesStore`) for atomic persistence and screen clamping of orb coordinates, size (`56..140 px`), and opacity (`0.2..1.0`).
   - Added [`ui/control_center.py`](file:///k:/VS%20codes'/NIRA/ui/control_center.py) (`NiraControlCenterWindow`, `ControlActionWorker`) providing a 4-tab PyQt6 desktop Control Center (`GOALS & PLANS`, `MEMORY & INTEL`, `GUARDIAN & SAFETY`, `EVOLUTION & HUD`) backed by non-blocking workers and live telemetry refresh.
   - Upgraded [`ui/orb_window.py`](file:///k:/VS%20codes'/NIRA/ui/orb_window.py) with layered 3D depth shading, counter-rotating orbital HUD rings & particles, acoustic waveform halo, Safe Mode hazard ring, persisted geometry/opacity, and `"Open Control Center"` / `"Reset Orb Layout"` context menu actions.
   - Extended [`core/bridge.py`](file:///k:/VS%20codes'/NIRA/core/bridge.py) with `get_control_center_snapshot()` and safe control actions (goal cancellation, autonomy level, suggestion accept/dismiss, memory search, workflow run, Safe Mode toggle, Emergency Stop, `ToolExecutor`-routed perception grant/revoke, DB backup, Evolution rollback).
   - Updated [`voice/pipeline.py`](file:///k:/VS%20codes'/NIRA/voice/pipeline.py) (`calculate_normalized_rms`, chunked `sd.OutputStream` amplitude emission, `ConcurrentSpeechPipeline.amplitude_changed`), [`voice/controller.py`](file:///k:/VS%20codes'/NIRA/voice/controller.py) (`on_amplitude` callback), and [`ui/chat_window.py`](file:///k:/VS%20codes'/NIRA/ui/chat_window.py) (`voice_amplitude_changed` signal, `[CTRL]` Control Center button, `EXECUTING` step status label).
-  - Added 8 unit/UI integration tests in [`tests/test_phase15_frontend.py`](file:///k:/VS%20codes'/NIRA/tests/test_phase15_frontend.py).
-
-### Fixed
-- **Prevented Unsolicited Browser Launches on Conversational & Status Queries** *(uncommitted working tree)*:
-  - Updated [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py) to initialize `WebResearchEngine(..., browser_fallback=None)` so background research does not open a visible Chromium browser window.
-  - Added `SELF_OR_STATUS_PATTERNS` and `EXPLICIT_WEB_PATTERNS` in [`web/research_engine.py`](file:///k:/VS%20codes'/NIRA/web/research_engine.py) with snippet fallback instead of invoking `browser_fallback`.
-  - Updated `_is_informational_query`, `_fetch_live_fallback_response`, and `understand_intent` in [`cognition/engine.py`](file:///k:/VS%20codes'/NIRA/cognition/engine.py) to keep self-identity and status queries local.
-  - Added regression coverage in [`tests/test_web_research_engine.py`](file:///k:/VS%20codes'/NIRA/tests/test_web_research_engine.py).
-- **Documentation Suite Refresh**:
-  - Updated [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and added [`ARCHITECTURE.md`](file:///k:/VS%20codes'/NIRA/ARCHITECTURE.md), [`TASKS.md`](file:///k:/VS%20codes'/NIRA/TASKS.md), [`CONTRIBUTING.md`](file:///k:/VS%20codes'/NIRA/CONTRIBUTING.md), `CHANGELOG.md`, [`AGENTS.md`](file:///k:/VS%20codes'/NIRA/AGENTS.md), [`DECISIONS.md`](file:///k:/VS%20codes'/NIRA/DECISIONS.md), and [`STATE.md`](file:///k:/VS%20codes'/NIRA/STATE.md) strictly from inspected code and verified history.
-
----
-
-## [1.6.0] - 2026-11-27
-
-Covers repository commits `0c27ded` through `74f2b2b` (`2026-11-23` to `2026-11-27`).
-
-### Added
+  - Added unit/UI integration tests in [`tests/test_phase15_frontend.py`](file:///k:/VS%20codes'/NIRA/tests/test_phase15_frontend.py).
+- **Documentation Suite Refresh (`bdea332`)**:
+  - Updated [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and added [`ARCHITECTURE.md`](file:///k:/VS%20codes'/NIRA/ARCHITECTURE.md), [`TASKS.md`](file:///k:/VS%20codes'/NIRA/TASKS.md), [`CONTRIBUTING.md`](file:///k:/VS%20codes'/NIRA/CONTRIBUTING.md), `CHANGELOG.md`, [`AGENTS.md`](file:///k:/VS%20codes'/NIRA/AGENTS.md), [`DECISIONS.md`](file:///k:/VS%20codes'/NIRA/DECISIONS.md), and [`STATE.md`](file:///k:/VS%20codes'/NIRA/STATE.md).
 - **Phase 12 — Multimodal Perception (`74f2b2b`)**:
   - Added `PerceptionPermissionGate`, `ScreenPerception`, and `CameraPerception` under `perception/`.
   - Registered 6 `perception.*` tools (`capture_camera`, `capture_screen`, `grant_access`, `read_screen`, `revoke_access`, `status`) in `tools/perception/`.
@@ -54,6 +68,11 @@ Covers repository commits `0c27ded` through `74f2b2b` (`2026-11-23` to `2026-11-
   - Polished the Orb window and Chat Console UI (`ui/orb_window.py`, `ui/chat_window.py`) without altering underlying behavior.
 
 ### Fixed
+- **Prevented Unsolicited Browser Launches on Conversational & Status Queries (`bdea332`)**:
+  - Updated [`core/nira.py`](file:///k:/VS%20codes'/NIRA/core/nira.py) to initialize `WebResearchEngine(..., browser_fallback=None)` so background research does not open a visible Chromium browser window.
+  - Added `SELF_OR_STATUS_PATTERNS` and `EXPLICIT_WEB_PATTERNS` in [`web/research_engine.py`](file:///k:/VS%20codes'/NIRA/web/research_engine.py) with snippet fallback instead of invoking `browser_fallback`.
+  - Updated `_is_informational_query`, `_fetch_live_fallback_response`, and `understand_intent` in [`cognition/engine.py`](file:///k:/VS%20codes'/NIRA/cognition/engine.py) to keep self-identity and status queries local.
+  - Added regression coverage in [`tests/test_web_research_engine.py`](file:///k:/VS%20codes'/NIRA/tests/test_web_research_engine.py).
 - **Browser Concurrency, Target Aliases & Idle Browsing (`607ca99`)**:
   - Fixed idle assistance triggering random background web browsing.
   - Resolved Playwright cross-thread `greenlet.error` by marshaling browser work onto a dedicated `NiraBrowserThread` executor via `_run_on_browser_thread` in [`tools/browser/browser.py`](file:///k:/VS%20codes'/NIRA/tools/browser/browser.py).

@@ -301,3 +301,19 @@ def test_control_center_async_worker_and_standalone_chat_toggle(qapp, tmp_path):
 
     chat.close()
     assert not chat.control_center.isVisible()
+
+
+def test_control_center_audit_rendering_and_core_stop_closes_browser(qapp, tmp_path):
+    bridge = _make_isolated_bridge(tmp_path)
+    bridge.execute_tool("generate_hash", data="audit_check", algorithm="sha256")
+
+    cc = NiraControlCenterWindow(bridge=bridge)
+    audit_text = cc.audit_display.toPlainText()
+    assert "generate_hash" in audit_text
+    assert "OK" in audit_text
+    cc.close()
+
+    bridge.core.browser_controller._browser = MagicMock()
+    with patch.object(bridge.core.browser_controller, "close") as mock_close:
+        bridge.core.stop()
+        assert mock_close.called

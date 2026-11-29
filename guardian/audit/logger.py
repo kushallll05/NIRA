@@ -65,6 +65,8 @@ class AuditLogger:
             )
             return data
 
+        return data
+
     def log(
         self,
         event_type: str,

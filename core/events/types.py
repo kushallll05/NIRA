@@ -5,6 +5,7 @@ NIRA_STOPPED = "nira.stopped"
 LISTENING_STARTED = "voice.listening_started"
 LISTENING_STOPPED = "voice.listening_stopped"
 
+WAKE_WORD_DETECTED = "voice.wake_word_detected"
 SPEECH_RECEIVED = "voice.speech_received"
 
 TASK_STARTED = "task.started"
@@ -32,4 +33,8 @@ SECURITY_AUTHORIZED = "security.authorized"
 SECURITY_DENIED = "security.denied"
 SECURITY_APPROVAL_REQUESTED = "security.approval_requested"
 SECURITY_EMERGENCY_STOP = "guardian.emergency_stop"
-SECURITY_EMERGENCY_BLOCKED = "security.emergency_stop_blocked"
+SECURITY_EMERGENCY_BLOCKED = "security.emergency_stop_blocked"
+
+VOICE_AUTH_VERIFIED = "security.voice_auth_verified"
+VOICE_AUTH_FAILED = "security.voice_auth_failed"
+VOICE_PROFILE_ENROLLED = "security.voice_profile_enrolled"

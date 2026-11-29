@@ -29,6 +29,7 @@ class ToolExecutor:
         approval_manager: ApprovalManager | None = None,
         emergency_stop_check: Callable[[], bool] | None = None,
         safe_mode_check: Callable[[], bool] | None = None,
+        voice_auth_check: Callable[[], tuple[bool, str]] | None = None,
         audit_logger: AuditLogger | None = None,
         events: Any | None = None,
     ) -> None:
@@ -45,6 +46,7 @@ class ToolExecutor:
         )
         self.emergency_stop_check = emergency_stop_check
         self.safe_mode_check = safe_mode_check
+        self.voice_auth_check = voice_auth_check
         self.audit_logger = audit_logger or AuditLogger()
         self.events = events
         self._pending_actions: dict[str, Action] = {}
@@ -60,6 +62,14 @@ class ToolExecutor:
             self.safe_mode_check
             and self.safe_mode_check()
         )
+
+    def _voice_auth_denial(self) -> str | None:
+        if self.voice_auth_check is None:
+            return None
+        allowed, reason = self.voice_auth_check()
+        if allowed:
+            return None
+        return reason or "Voice authentication failed. Protected actions require voice verification or PIN fallback."
 
     def _emit(self, event_name: str, data: dict[str, Any]) -> None:
         if self.events is not None:
@@ -159,6 +169,30 @@ class ToolExecutor:
                 error="Execution blocked: safe mode is active (only safe tools are permitted).",
                 data={"authorization_status": "safe_mode_blocked"},
             )
+
+        if risk_level != "safe":
+            voice_reason = self._voice_auth_denial()
+            if voice_reason is not None:
+                self.audit_logger.log(
+                    event_type=SECURITY_DENIED,
+                    component="ToolExecutor",
+                    risk_level=risk_level,
+                    data={
+                        "tool_name": tool_name,
+                        "reason": voice_reason,
+                        "arguments": arguments,
+                    },
+                )
+                self._emit(
+                    SECURITY_DENIED,
+                    {"tool_name": tool_name, "reason": voice_reason},
+                )
+                return ToolResult(
+                    success=False,
+                    tool_name=tool_name,
+                    error=voice_reason,
+                    data={"authorization_status": "voice_auth_failed"},
+                )
 
         decision = self.authorization.authorize(tool)
 
@@ -291,6 +325,17 @@ class ToolExecutor:
                 tool_name=request.tool_name,
                 error=f"Unknown tool: {request.tool_name}",
             )
+
+        risk_level = str(getattr(tool, "risk_level", "safe")).lower()
+        if risk_level != "safe":
+            voice_reason = self._voice_auth_denial()
+            if voice_reason is not None:
+                return ToolResult(
+                    success=False,
+                    tool_name=request.tool_name,
+                    error=voice_reason,
+                    data={"authorization_status": "voice_auth_failed"},
+                )
 
         decision = self.authorization.authorize(tool)
 

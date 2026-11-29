@@ -7,6 +7,10 @@ from core.events.types import (
     NIRA_STARTED,
     NIRA_STOPPED,
     NIRA_STOPPING,
+    SPEECH_RECEIVED,
+    VOICE_AUTH_FAILED,
+    VOICE_AUTH_VERIFIED,
+    VOICE_PROFILE_ENROLLED,
 )
 from core.identity.identity import NiraIdentity
 from core.runtime import NiraRuntime
@@ -65,6 +69,7 @@ from tools.files import (
     FileDeleteTool,
     FileReadDocumentTool,
 )
+from security.authentication import AuthSession, SpeakerVerifier
 from security.vault import SecureVault
 from tools.vault import (
     VaultStoreSecretTool,
@@ -119,7 +124,7 @@ from web.content_extractor import ContentExtractor
 from web.page_fetcher import PageFetcher
 from web.research_engine import WebResearchEngine
 from web.search_engine import WebSearchEngine
-from threading import Condition
+from threading import Condition, local
 
 
 class NiraCore:
@@ -159,6 +164,13 @@ class NiraCore:
         self.identity = NiraIdentity()
         self.events = EventBus()
         self.vault = SecureVault(events=self.events)
+        self.speaker_verifier = SpeakerVerifier()
+        self.voice_auth_session = AuthSession(
+            authenticator=self.vault.authenticator,
+            ttl_seconds=300.0,
+        )
+        self._voice_turn_local = local()
+        self._unauthenticated_voice_goals: dict[str, str] = {}
         self._execution_condition = Condition()
         self._execution_results: dict[str, dict] = {}
 
@@ -494,6 +506,7 @@ class NiraCore:
             self.guardian.checker.register_baseline(perm_file)
         self.tool_executor.emergency_stop_check = lambda: self.guardian.emergency_stop_triggered
         self.tool_executor.safe_mode_check = lambda: self.guardian.safe_mode
+        self.tool_executor.voice_auth_check = self._check_voice_auth
         self.tool_executor.events = self.events
 
         # Evolution Engine (Phase 14)
@@ -567,6 +580,18 @@ class NiraCore:
         # during a normal, intentional shutdown.
         self.guardian.stop()
         self.runtime.stop()
+        if (
+            hasattr(self, "browser_controller")
+            and self.browser_controller is not None
+            and (
+                getattr(self.browser_controller, "_browser", None) is not None
+                or getattr(self.browser_controller, "_playwright", None) is not None
+            )
+        ):
+            try:
+                self.browser_controller.close()
+            except Exception:
+                pass
         self.perception_gate.revoke_all(reason="Nira shutdown")
         self.state_store.save(self.state.snapshot())
 
@@ -751,17 +776,31 @@ class NiraCore:
                 response = f"Done. '{goal.title}' completed successfully."
 
         else:
-            failed_step = result.get("failed_step", "")
-            if "research" in (goal.title or "").lower() or "search" in (goal.title or "").lower():
+            result_data = result.get("result_data")
+            if (
+                isinstance(result_data, dict)
+                and result_data.get("authorization_status") == "voice_auth_failed"
+            ) or goal.goal_id in self._unauthenticated_voice_goals:
+                reason = self._unauthenticated_voice_goals.get(
+                    goal.goal_id,
+                    "Voice verification failed.",
+                )
                 response = (
-                    f"I couldn't complete '{goal.title}'. Live online research could not retrieve reliable sources. "
-                    "Please check your internet connection or configure search API keys (such as BRAVE_API_KEY or TAVILY_API_KEY in .env) "
-                    "for reliable online search."
+                    f"Voice authentication failed ({reason}). "
+                    "Protected actions are blocked until you verify your voice or use your PIN fallback."
                 )
             else:
-                response = f"I couldn't complete '{goal.title}'."
-                if failed_step:
-                    response += f" The failed step was: {failed_step}"
+                failed_step = result.get("failed_step", "")
+                if "research" in (goal.title or "").lower() or "search" in (goal.title or "").lower():
+                    response = (
+                        f"I couldn't complete '{goal.title}'. Live online research could not retrieve reliable sources. "
+                        "Please check your internet connection or configure search API keys (such as BRAVE_API_KEY or TAVILY_API_KEY in .env) "
+                        "for reliable online search."
+                    )
+                else:
+                    response = f"I couldn't complete '{goal.title}'."
+                    if failed_step:
+                        response += f" The failed step was: {failed_step}"
 
         self.conversation.add_user_message(user_input)
         self.conversation.add_assistant_message(response)
@@ -979,4 +1018,196 @@ class NiraCore:
     def query_experience(self, topic: str) -> dict:
         """Query past experience and tool reliability reflections."""
         return self.experience_reflector.reflect_on_goal(topic)
+
+    # --- Voice Identity & Speaker Verification (Phase 16) ---
+
+    def _check_voice_auth(self) -> tuple[bool, str]:
+        """Enforce biometric/PIN authentication on protected tools during unverified voice turns."""
+        if self.voice_auth_session.is_authenticated:
+            return True, ""
+
+        local_reason = getattr(self._voice_turn_local, "unauth_reason", None)
+        if local_reason:
+            return False, str(local_reason)
+
+        runtime = getattr(self, "runtime", None)
+        internal_loop = getattr(runtime, "internal_loop", None)
+        current_goal_id = getattr(internal_loop, "_current_executing_goal_id", None)
+        if current_goal_id and current_goal_id in self._unauthenticated_voice_goals:
+            return False, self._unauthenticated_voice_goals[current_goal_id]
+
+        return True, ""
+
+    def enroll_speaker_voice(
+        self,
+        samples,
+        speaker_name: str = "primary",
+        sample_rate: int = 16000,
+    ):
+        """Enroll the authorized user's voice profile separately from STT."""
+        res = self.speaker_verifier.enroll(
+            samples=samples,
+            speaker_name=speaker_name,
+            sample_rate=sample_rate,
+        )
+        if res.authenticated:
+            self.events.publish(
+                NiraEvent(
+                    name=VOICE_PROFILE_ENROLLED,
+                    data={
+                        "speaker_name": self.speaker_verifier.profile.speaker_name
+                        if self.speaker_verifier.profile
+                        else speaker_name,
+                        "sample_count": self.speaker_verifier.profile.sample_count
+                        if self.speaker_verifier.profile
+                        else 1,
+                    },
+                )
+            )
+        return res
+
+    def verify_speaker_voice(self, audio: Any, sample_rate: int = 16000):
+        """Verify an audio waveform against the enrolled biometric profile."""
+        res = self.speaker_verifier.verify(audio, sample_rate=sample_rate)
+        self.events.publish(
+            NiraEvent(
+                name=VOICE_AUTH_VERIFIED if res.authenticated else VOICE_AUTH_FAILED,
+                data={
+                    "authenticated": res.authenticated,
+                    "confidence": res.confidence,
+                    "adapted": res.adapted,
+                    "locked_out": res.locked_out,
+                    "reason": res.reason,
+                },
+            )
+        )
+        return res
+
+    def unlock_voice_pin_fallback(self, pin: str) -> bool:
+        """Unlock protected voice actions using the master PIN fallback."""
+        if not self.vault.authenticator.is_initialized:
+            return False
+        if self.voice_auth_session.authenticate(pin):
+            self.speaker_verifier.reset_lockout()
+            self._unauthenticated_voice_goals.clear()
+            self.events.publish(
+                NiraEvent(
+                    name=VOICE_AUTH_VERIFIED,
+                    data={"authenticated": True, "method": "pin_fallback"},
+                )
+            )
+            return True
+        return False
+
+    def clear_speaker_voice(self) -> bool:
+        """Remove enrolled biometric speaker profile."""
+        self._unauthenticated_voice_goals.clear()
+        return self.speaker_verifier.clear_profile()
+
+    def voice_identity_status(self) -> dict[str, Any]:
+        """Return safe inspection snapshot of voice identity and PIN fallback status."""
+        snap = self.speaker_verifier.status()
+        snap["pin_fallback_available"] = bool(self.vault.authenticator.is_initialized)
+        snap["pin_session_authenticated"] = bool(self.voice_auth_session.is_authenticated)
+        snap["pin_session_remaining_seconds"] = (
+            self.voice_auth_session.remaining_seconds
+            if self.voice_auth_session.is_authenticated
+            else 0.0
+        )
+        return snap
+
+    def process_voice_command(
+        self,
+        transcript: str,
+        audio: Any = None,
+        sample_rate: int = 16000,
+    ) -> str:
+        """Process transcribed voice speech with separate biometric speaker verification."""
+        self.state.update_interaction()
+        clean_text = str(transcript or "").strip()
+        if not clean_text:
+            return ""
+
+        voice_ok = True
+        unauth_reason = ""
+        if self.speaker_verifier.is_enrolled:
+            if self.voice_auth_session.is_authenticated:
+                self.voice_auth_session.touch()
+                voice_ok = True
+            elif audio is not None:
+                ver_res = self.verify_speaker_voice(audio, sample_rate=sample_rate)
+                voice_ok = ver_res.authenticated
+                unauth_reason = ver_res.reason
+            else:
+                voice_ok = False
+                unauth_reason = "No voice audio available for biometric verification."
+                self.events.publish(
+                    NiraEvent(
+                        name=VOICE_AUTH_FAILED,
+                        data={"authenticated": False, "confidence": 0.0, "reason": unauth_reason},
+                    )
+                )
+
+        self.events.publish(
+            NiraEvent(
+                name=SPEECH_RECEIVED,
+                data={"transcript": clean_text, "voice_authenticated": voice_ok},
+            )
+        )
+
+        intent = self.cognitive_engine.understand_intent(clean_text)
+        self.events.publish(
+            NiraEvent(
+                name="conversation.user_message",
+                data={
+                    "content": clean_text,
+                    "intent": intent.name,
+                    "requires_action": intent.requires_action,
+                    "voice_authenticated": voice_ok,
+                },
+            )
+        )
+
+        self._voice_turn_local.unauth_reason = None if voice_ok else unauth_reason
+        created_goal = None
+        try:
+            if intent.requires_action:
+                created_goal = self.add_goal(
+                    title=intent.goal_title,
+                    description=clean_text,
+                    priority=7,
+                )
+                if not voice_ok:
+                    self._unauthenticated_voice_goals[created_goal.goal_id] = unauth_reason
+                self.events.publish(
+                    NiraEvent(
+                        name="autonomy.goal_created_from_chat",
+                        data={
+                            "goal_id": created_goal.goal_id,
+                            "goal_title": created_goal.title,
+                            "action_type": intent.action_type,
+                            "target": intent.extracted_target,
+                        },
+                    )
+                )
+
+            if created_goal is not None:
+                response = self._respond_to_action(clean_text, created_goal)
+            else:
+                response = self.cognitive_engine.respond(clean_text)
+        finally:
+            self._voice_turn_local.unauth_reason = None
+            if created_goal is not None and voice_ok:
+                self._unauthenticated_voice_goals.pop(created_goal.goal_id, None)
+
+        self.events.publish(
+            NiraEvent(
+                name="conversation.assistant_message",
+                data={
+                    "content": response,
+                    "goal_id": created_goal.goal_id if created_goal else None,
+                },
+            )
+        )
+        return response
 

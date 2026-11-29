@@ -1,7 +1,7 @@
 from dataclasses import asdict
-from pathlib import Path
 from typing import Any
 
+from core.identity.identity import read_app_version
 from core.nira import NiraCore
 
 
@@ -172,17 +172,9 @@ class NiraCoreBridge:
     # --- Phase 15 Control Center Telemetry & Controls ---
 
     def _get_version_info(self) -> dict[str, str]:
-        version_file = Path("VERSION")
-        app_version = "0.1.0"
-        if version_file.is_file():
-            try:
-                raw = version_file.read_text(encoding="utf-8").strip()
-                if raw:
-                    app_version = raw
-            except Exception:
-                pass
+        app_version = read_app_version()
         identity = getattr(self.core, "identity", None)
-        id_version = getattr(identity, "version", "0.1.0")
+        id_version = getattr(identity, "version", app_version)
         return {
             "app_version": app_version,
             "identity_version": id_version,
@@ -425,6 +417,11 @@ class NiraCoreBridge:
             "security": {
                 "dashboard": sec_dashboard,
                 "perception": perception,
+                "voice_identity": (
+                    self.core.voice_identity_status()
+                    if hasattr(self.core, "voice_identity_status")
+                    else {}
+                ),
                 "audits": audits,
                 "pending_approvals": self.get_pending_approvals(),
             },
@@ -458,6 +455,7 @@ class NiraCoreBridge:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+
     def set_autonomy_level(self, level: str) -> dict[str, Any]:
         guardian = getattr(self.core, "guardian", None)
         if guardian is not None and guardian.safe_mode and str(level).strip().lower() != "manual":
@@ -470,6 +468,7 @@ class NiraCoreBridge:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+
     def accept_suggestion(self, suggestion_id: str) -> dict[str, Any]:
         if getattr(self.core, "initiative_engine", None) is None:
             return {"success": False, "error": "Initiative engine disabled in Safe Mode."}
@@ -479,6 +478,7 @@ class NiraCoreBridge:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+
     def dismiss_suggestion(self, suggestion_id: str) -> dict[str, Any]:
         if getattr(self.core, "initiative_engine", None) is None:
             return {"success": False, "error": "Initiative engine disabled in Safe Mode."}
@@ -487,6 +487,7 @@ class NiraCoreBridge:
             return {"success": bool(ok), "message": "Suggestion dismissed." if ok else "Suggestion not found."}
         except Exception as exc:
             return {"success": False, "error": str(exc)}
+
 
     def toggle_safe_mode(
         self,
@@ -507,6 +508,7 @@ class NiraCoreBridge:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+
     def trigger_emergency_stop(self, reason: str = "Triggered from Control Center") -> dict[str, Any]:
         try:
             self.core.emergency_stop(reason)
@@ -514,6 +516,7 @@ class NiraCoreBridge:
             return {"success": True, "message": "Emergency Stop triggered."}
         except Exception as exc:
             return {"success": False, "error": str(exc)}
+
 
     def request_perception_access(
         self,
@@ -563,6 +566,7 @@ class NiraCoreBridge:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+
     def run_workflow(self, identifier: str) -> dict[str, Any]:
         try:
             res = self.core.run_workflow(identifier)
@@ -575,6 +579,7 @@ class NiraCoreBridge:
             }
         except Exception as exc:
             return {"success": False, "error": str(exc)}
+
 
     def rollback_evolution_version(self, version_or_experiment_id: str) -> dict[str, Any]:
         evo = getattr(self.core, "evolution_engine", None)
@@ -595,3 +600,29 @@ class NiraCoreBridge:
             }
         except Exception as exc:
             return {"success": False, "error": str(exc)}
+
+    def unlock_voice_pin_fallback(self, pin: str) -> dict[str, Any]:
+        """Unlock protected voice actions via master PIN fallback."""
+        if not hasattr(self.core, "unlock_voice_pin_fallback"):
+            return {"success": False, "error": "Voice PIN fallback unavailable."}
+        try:
+            ok = self.core.unlock_voice_pin_fallback(pin)
+            if ok:
+                return {"success": True, "message": "Voice session unlocked via PIN fallback."}
+            return {"success": False, "error": "Invalid PIN or vault PIN not initialized."}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def clear_speaker_voice(self) -> dict[str, Any]:
+        """Clear enrolled biometric speaker profile."""
+        if not hasattr(self.core, "clear_speaker_voice"):
+            return {"success": False, "error": "Speaker verifier unavailable."}
+        try:
+            removed = self.core.clear_speaker_voice()
+            return {
+                "success": True,
+                "message": "Speaker voice profile cleared." if removed else "No voice profile was enrolled.",
+            }
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+

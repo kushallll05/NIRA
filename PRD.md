@@ -1,7 +1,7 @@
 # NIRA Product Requirements Document (PRD)
 
 **Product:** NIRA (Neural Interactive Responsive Assistant)  
-**Target Release:** 1.0 (Current Working Version: `1.6.0` in `VERSION`, `NiraIdentity` runtime string `"0.1.0"`)  
+**Target Release:** 1.0 (Current Version: `1.6.0` in [`VERSION`](file:///k:/VS%20codes'/NIRA/VERSION) and `NiraIdentity`)  
 **Document Status:** Active Specification (Synced with Codebase)  
 **Last Updated:** 2026-11-27  
 **Platform:** Windows Desktop (Python 3.11.9, PyQt6, Playwright, Ollama)  
@@ -95,7 +95,7 @@ Priorities: **P0** (Required for v1.0 release), **P1** (Important / core complet
 | FR-040 | P0 | Non-blocking PyQt6 Orb + Chat Console | `ChatWorker`, `SpeechWorker`, `ApprovalWorker`, and `ConcurrentSpeechPipeline` run off the main Qt thread. | Implemented |
 | FR-041 | P0 | Voice STT & streaming TTS | `VoiceController` (Faster-Whisper + Edge TTS + `pyttsx3` fallback) speaks responses cleanly. | Implemented |
 | FR-042 | P1 | Advanced Frontend Control Center & Audio-Reactive HUD | Full desktop panel for goals, plan steps, memory inspector, Guardian/Evolution controls, persisted orb layout, and live TTS amplitude binding. | Implemented |
-| FR-043 | P2 | Dedicated offline wake word & speaker verification | Always-idle local `"Hey Nira"` detector and biometric speaker authentication separate from STT. | Planned |
+| FR-043 | P2 | Dedicated offline wake word & speaker verification | Always-idle local `"Hey Nira"` standby wake-word loop (`WakeWordDetector`, `WakeWordSession`, `"stop listening"` / timeout) and MFCC biometric `SpeakerVerifier` separate from STT, with `ToolExecutor` enforcement, PIN fallback (`AuthSession`), and Control Center panel. | Implemented |
 
 ---
 
@@ -126,6 +126,6 @@ Priorities: **P0** (Required for v1.0 release), **P1** (Important / core complet
 
 1. All P0 requirements verified in automated tests and live desktop sessions.
 2. Zero regressions across the automated `pytest` unit suite.
-3. Live Playwright browser acceptance tests (`test_browser_*_integration.py`) verified on a networked Windows host with Chrome.
+3. Live Playwright browser integration suites and Guardian HTTP server tests verified on the Windows host (`14 passed`).
 4. Manual live checks passing for voice conversation (`test_emma` diagnostics via `scripts/`), repeated browser navigation, approval pause/resume, screen perception indicator lifecycle, and Guardian Safe Mode.
 5. Live desktop verification of the Phase 15 Advanced Frontend Control Center, persisted orb layout, and real-time voice-reactive orb amplitude.

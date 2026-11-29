@@ -63,6 +63,7 @@ class NiraInternalLoop:
 
         self.cycle_count = 0
         self.events = events
+        self._current_executing_goal_id: str | None = None
 
     def run_cycle(self) -> InternalCycleResult:
         self.cycle_count += 1
@@ -333,7 +334,11 @@ class NiraInternalLoop:
         if self.plan_executor is None:
             return None
 
-        return self.plan_executor.execute(plan)
+        self._current_executing_goal_id = plan.goal_id
+        try:
+            return self.plan_executor.execute(plan)
+        finally:
+            self._current_executing_goal_id = None
 
     def recover(
         self,

@@ -86,6 +86,9 @@ class TestAuditLogger:
             "nested": {
                 "auth_token": "token123",
                 "normal": "value",
+                "success": True,
+                "count": 3,
+                "note": None,
             },
             "header": "Bearer abcdef1234567890xyz",
         }
@@ -95,6 +98,9 @@ class TestAuditLogger:
         assert redacted["api_key"] == "[REDACTED]"
         assert redacted["nested"]["auth_token"] == "[REDACTED]"
         assert redacted["nested"]["normal"] == "value"
+        assert redacted["nested"]["success"] is True
+        assert redacted["nested"]["count"] == 3
+        assert redacted["nested"]["note"] is None
         assert "[REDACTED]" in redacted["header"]
         assert "supersecretpassword" not in str(redacted)
 

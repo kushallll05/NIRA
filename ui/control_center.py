@@ -446,6 +446,31 @@ class NiraControlCenterWindow(QWidget):
         perc_layout.addLayout(app_row)
         layout.addWidget(perc_box)
 
+        # Voice Identity & PIN Fallback box
+        voice_box = QGroupBox("VOICE IDENTITY & PIN FALLBACK")
+        voice_box.setStyleSheet(self._group_style())
+        voice_layout = QVBoxLayout(voice_box)
+        self.voice_identity_label = QLabel("VOICE PROFILE: NOT ENROLLED")
+        self.voice_identity_label.setStyleSheet(
+            f"color: {self.PAPER}; font-family: Consolas; font-size: 10px; font-weight: bold;"
+        )
+        voice_layout.addWidget(self.voice_identity_label)
+
+        v_row = QHBoxLayout()
+        self.voice_pin_input = QLineEdit()
+        self.voice_pin_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.voice_pin_input.setPlaceholderText("Master PIN fallback...")
+        self.voice_pin_input.setStyleSheet(
+            f"QLineEdit {{ background: {self.SURFACE}; color: {self.PAPER}; border: 1px solid {self.MUTED}; padding: 4px 8px; font-family: Consolas; font-size: 11px; }}"
+        )
+        self.unlock_voice_pin_btn = self._make_action_btn("UNLOCK PIN FALLBACK", self._on_unlock_voice_pin)
+        self.clear_voice_btn = self._make_action_btn("CLEAR VOICE PROFILE", self._on_clear_voice_profile, variant="paper")
+        v_row.addWidget(self.voice_pin_input, 1)
+        v_row.addWidget(self.unlock_voice_pin_btn)
+        v_row.addWidget(self.clear_voice_btn)
+        voice_layout.addLayout(v_row)
+        layout.addWidget(voice_box)
+
         self.audit_display = self._make_browser()
         layout.addWidget(self.audit_display, 1)
 
@@ -729,15 +754,40 @@ class NiraControlCenterWindow(QWidget):
         self.approve_btn.setEnabled(has_app)
         self.reject_btn.setEnabled(has_app)
 
+        vi = sec.get("voice_identity", {})
+        if vi:
+            enrolled = bool(vi.get("enrolled", False))
+            speaker = vi.get("speaker_name") or "none"
+            conf = float(vi.get("last_confidence", 0.0))
+            pin_ok = bool(vi.get("pin_session_authenticated", False))
+            locked = bool(vi.get("locked_out", False))
+            status_parts = [
+                f"ENROLLED: {'YES (' + str(speaker) + ')' if enrolled else 'NO'}",
+                f"LAST SCORE: {conf:.2f}",
+                f"PIN SESSION: {'ACTIVE' if pin_ok else 'OFF'}",
+            ]
+            if locked:
+                status_parts.append(f"LOCKED ({vi.get('remaining_lockout_seconds', 0)}s)")
+            self.voice_identity_label.setText(" | ".join(status_parts))
+            self.clear_voice_btn.setEnabled(enrolled)
+        else:
+            self.voice_identity_label.setText("VOICE PROFILE: UNAVAILABLE")
+            self.clear_voice_btn.setEnabled(False)
+
         audits = sec.get("audits", [])
         if not audits:
             self.audit_display.setHtml("<p>No recent audit events logged.</p>")
         else:
             audit_html = []
             for rec in audits[-25:]:
+                data = rec.get("data") if isinstance(rec.get("data"), dict) else {}
                 ev = escape(str(rec.get("event_type", rec.get("event", ""))))
-                tool = escape(str(rec.get("tool_name", "")))
-                status = escape(str(rec.get("status", rec.get("decision", ""))))
+                tool = escape(str(rec.get("tool_name") or data.get("tool_name") or rec.get("component") or ""))
+                if "success" in data and data.get("success") is not None:
+                    status_val = "OK" if data["success"] else f"FAIL ({data.get('error') or ''})".strip()
+                else:
+                    status_val = rec.get("status") or rec.get("decision") or rec.get("risk_level") or ""
+                status = escape(str(status_val))
                 audit_html.append(f'<div>[{ev}] <b>{tool}</b> {status}</div>')
             self.audit_display.setHtml("".join(audit_html))
 
@@ -888,6 +938,21 @@ class NiraControlCenterWindow(QWidget):
             return
         fn = self.bridge.approve_action if approved else self.bridge.reject_action
         self._run_async("approval_decision", fn, rid)
+
+    def _on_unlock_voice_pin(self):
+        pin = self.voice_pin_input.text().strip()
+        if not pin:
+            self._set_status("Enter master PIN to unlock voice fallback.", error=True)
+            return
+        self.voice_pin_input.clear()
+        self._run_async("unlock_voice_pin", self.bridge.unlock_voice_pin_fallback, pin)
+
+    def _on_clear_voice_profile(self):
+        if self._confirm_action(
+            "Confirm Clear Voice Profile",
+            "Delete the enrolled speaker voiceprint profile?",
+        ):
+            self._run_async("clear_voice_profile", self.bridge.clear_speaker_voice)
 
     def _on_rollback_version(self):
         ver = self.version_combo.currentData()

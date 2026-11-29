@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import re
 import subprocess
 import tempfile
@@ -17,7 +18,7 @@ from faster_whisper import WhisperModel
 
 
 class VoiceController:
-    """Push-to-talk voice controller for NIRA."""
+    """Push-to-talk and hands-free voice controller for NIRA."""
 
     SAMPLE_RATE = 16000
     MAX_LISTEN_SECONDS = 15
@@ -30,7 +31,6 @@ class VoiceController:
     MODEL_CACHE = "K:/NIRA_MODELS"
     EDGE_VOICE = "en-US-EmmaMultilingualNeural"
 
-    
     def __init__(self, chat_handler, model_path=None, load_whisper=True, on_amplitude=None):
         self.on_amplitude = on_amplitude
         self.chat_handler = chat_handler
@@ -39,6 +39,7 @@ class VoiceController:
         self.edge_voice = self.EDGE_VOICE
         self.model = None
         self.edge_audio_started = threading.Event()
+        self._last_recorded_audio = None
 
         if load_whisper:
             print("Voice: loading Whisper model...", flush=True)
@@ -268,12 +269,57 @@ class VoiceController:
             f"Could not open any microphone. Last error: {last_error}"
         )
 
+    def transcribe_audio(self, audio, sample_rate: int = SAMPLE_RATE) -> str:
+        """Transcribe normalized float32 audio array using the local Whisper model."""
+        if self.model is None or audio is None or getattr(audio, "size", 0) == 0:
+            return ""
+        arr = np.asarray(audio, dtype=np.float32)
+        peak = float(np.max(np.abs(arr)))
+        if peak < 0.001:
+            return ""
+        if peak > 1.0:
+            arr = arr / peak
+
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as temp:
+            audio_path = Path(temp.name)
+
+        try:
+            audio_int16 = np.clip(arr * 32767, -32768, 32767).astype(np.int16)
+            with wave.open(str(audio_path), "wb") as wav:
+                wav.setnchannels(1)
+                wav.setsampwidth(2)
+                wav.setframerate(int(sample_rate))
+                wav.writeframes(audio_int16.tobytes())
+
+            self._set_state("transcribing")
+            print("Transcribing with Whisper...", flush=True)
+            segments, _info = self.model.transcribe(
+                str(audio_path),
+                language="en",
+                beam_size=5,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
+            return " ".join(segment.text.strip() for segment in segments).strip()
+        finally:
+            audio_path.unlink(missing_ok=True)
+
+    def listen_once_with_audio(self):
+        """Record speech once and return both transcript and raw float32 waveform."""
+        transcript = self.listen_once()
+        audio = getattr(self, "_last_recorded_audio", None)
+        if not transcript:
+            return "", audio
+        return transcript, audio
+
     def listen_once(self):
         """Record speech and transcribe it with Faster-Whisper."""
         self._set_state("listening")
 
         try:
+            self._last_recorded_audio = None
             audio = self._record_audio()
+            self._last_recorded_audio = audio
 
             if audio is None or audio.size == 0:
                 print("No clear speech detected.")
@@ -287,40 +333,9 @@ class VoiceController:
 
             if peak > 1.0:
                 audio = audio / peak
+                self._last_recorded_audio = audio
 
-            with tempfile.NamedTemporaryFile(
-                suffix=".wav", delete=False
-            ) as temp:
-                audio_path = Path(temp.name)
-
-            try:
-                audio_int16 = np.clip(
-                    audio * 32767, -32768, 32767
-                ).astype(np.int16)
-
-                with wave.open(str(audio_path), "wb") as wav:
-                    wav.setnchannels(1)
-                    wav.setsampwidth(2)
-                    wav.setframerate(self.SAMPLE_RATE)
-                    wav.writeframes(audio_int16.tobytes())
-
-                self._set_state("transcribing")
-                print("Transcribing with Whisper...", flush=True)
-
-                segments, _info = self.model.transcribe(
-                    str(audio_path),
-                    language="en",
-                    beam_size=5,
-                    vad_filter=True,
-                    condition_on_previous_text=False,
-                )
-
-                return " ".join(
-                    segment.text.strip() for segment in segments
-                ).strip()
-
-            finally:
-                audio_path.unlink(missing_ok=True)
+            return self.transcribe_audio(audio, sample_rate=self.SAMPLE_RATE)
 
         finally:
             self._set_state("idle")
@@ -350,11 +365,11 @@ class VoiceController:
                         chunks.append(data)
             return b"".join(chunks)
 
-        mp3_data = asyncio.run(asyncio.wait_for(_fetch(), timeout=30))
-        if not mp3_data:
-            raise RuntimeError("Emma returned no audio packets.")
+        mp3_bytes = asyncio.run(asyncio.wait_for(_fetch(), timeout=45))
+        if not mp3_bytes:
+            return None
 
-        process = subprocess.Popen(
+        proc = subprocess.run(
             [
                 ffmpeg_path,
                 "-hide_banner",
@@ -368,16 +383,17 @@ class VoiceController:
                 "-ar", "24000",
                 "pipe:1",
             ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            input=mp3_bytes,
+            capture_output=True,
+            timeout=30,
         )
-        pcm_data, _ = process.communicate(input=mp3_data, timeout=10)
-        usable = len(pcm_data) - (len(pcm_data) % 2)
-        if usable == 0:
-            raise RuntimeError("FFmpeg decoded 0 PCM bytes.")
+        if proc.returncode != 0 or not proc.stdout:
+            raise RuntimeError(f"FFmpeg decode failed (rc={proc.returncode}).")
 
-        return np.frombuffer(pcm_data[:usable], dtype=np.int16)
+        usable = len(proc.stdout) - (len(proc.stdout) % 2)
+        if usable <= 0:
+            return None
+        return np.frombuffer(proc.stdout[:usable], dtype=np.int16).copy()
 
     def _speak_edge(self, text):
         """Stream Emma's MP3 output through FFmpeg into sounddevice."""
@@ -618,6 +634,109 @@ class VoiceController:
             str(text).casefold().split()
         ).strip(" .!?,'\"")
 
+    def _dispatch_chat_handler(self, transcript: str, audio=None):
+        """Invoke chat_handler passing audio telemetry if supported."""
+        try:
+            sig = inspect.signature(self.chat_handler)
+            if "audio" in sig.parameters or len(sig.parameters) >= 2:
+                return self.chat_handler(transcript, audio=audio)
+        except (TypeError, ValueError):
+            pass
+        return self.chat_handler(transcript)
+
+    def create_wake_word_session(
+        self,
+        idle_timeout_seconds: float = 30.0,
+        events=None,
+        vosk_model_path=None,
+    ):
+        """Build an offline WakeWordSession backed by Vosk or local Whisper."""
+        from voice.wake_word import WakeWordDetector, WakeWordSession
+
+        detector = WakeWordDetector(
+            speech_threshold=self.SPEECH_THRESHOLD,
+            vosk_model_path=vosk_model_path,
+            transcriber=self.transcribe_audio if self.model is not None else None,
+        )
+        return WakeWordSession(
+            detector=detector,
+            idle_timeout_seconds=idle_timeout_seconds,
+            events=events,
+        )
+
+    def run_hands_free(
+        self,
+        idle_timeout_seconds: float = 30.0,
+        max_cycles: int | None = None,
+        session=None,
+        events=None,
+    ):
+        """Run always-idle wake-word standby ('Hey Nira') -> natural voice conversation loop."""
+        wake_session = session or self.create_wake_word_session(
+            idle_timeout_seconds=idle_timeout_seconds,
+            events=events,
+        )
+        cycles = 0
+        print("\nNIRA Hands-Free Voice Mode")
+        print("Standby active. Say 'Hey Nira' to activate, or 'stop listening' to return to standby.")
+
+        try:
+            while not self.stop_event.is_set():
+                if max_cycles is not None and cycles >= max_cycles:
+                    break
+                cycles += 1
+
+                if not wake_session.is_active:
+                    self._set_state("idle")
+                    audio = self._record_audio()
+                    if audio is None or audio.size == 0:
+                        continue
+                    res = wake_session.process_standby_audio(audio, sample_rate=self.SAMPLE_RATE)
+                    if not res.detected:
+                        # Standby mode ignores normal speech completely without invoking cognition
+                        continue
+                    if not res.trailing_command:
+                        continue
+                    transcript = res.trailing_command
+                else:
+                    returned, reason = wake_session.check_active_transition("")
+                    if returned:
+                        print(f"[Voice] Returned to standby ({reason}).", flush=True)
+                        continue
+                    transcript, audio = self.listen_once_with_audio()
+                    if not transcript:
+                        returned, reason = wake_session.check_active_transition("")
+                        if returned:
+                            print(f"[Voice] Returned to standby ({reason}).", flush=True)
+                        continue
+                    returned, reason = wake_session.check_active_transition(transcript)
+                    if returned:
+                        print(f"[Voice] Returned to standby ({reason}).", flush=True)
+                        self.speak("Standing by.")
+                        continue
+
+                wake_session.touch()
+                self._set_state("thinking")
+                response = self._dispatch_chat_handler(transcript, audio=audio)
+                if response is None:
+                    continue
+                response_text = str(response).strip()
+                spoken_text = response_text
+                if len(spoken_text) > 600:
+                    spoken_text = spoken_text[:600].rsplit(" ", 1)[0].rstrip()
+                    spoken_text += "... I can explain more if you'd like."
+                if (
+                    self._normalise_for_comparison(response_text)
+                    != self._normalise_for_comparison(transcript)
+                ):
+                    self.speak(spoken_text)
+                wake_session.touch()
+        except (KeyboardInterrupt, EOFError):
+            print("\nHands-free voice mode stopped.")
+        finally:
+            wake_session.deactivate(reason="shutdown")
+            self._set_state("idle")
+
     def run(self):
         """Run the push-to-talk voice interface."""
         print("\nNIRA Voice Control")
@@ -635,7 +754,7 @@ class VoiceController:
                     break
 
                 try:
-                    transcript = self.listen_once()
+                    transcript, audio = self.listen_once_with_audio()
 
                     if not transcript:
                         continue
@@ -643,7 +762,7 @@ class VoiceController:
                     print(f"You: {transcript}", flush=True)
 
                     self._set_state("thinking")
-                    response = self.chat_handler(transcript)
+                    response = self._dispatch_chat_handler(transcript, audio=audio)
 
                     if response is None:
                         print(
