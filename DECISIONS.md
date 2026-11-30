@@ -117,3 +117,13 @@ This document captures key architectural and technical decisions made across NIR
   - Passing raw screenshots directly into text-only models.
 - **Consequences**: Preserves offline privacy and zero-regression OCR fallback while enabling genuine visual understanding across both `perception.read_screen` and `perception.analyze_camera`.
 
+---
+
+## ADR-012: Frozen-Safe Windows PyInstaller Packaging (`--onedir` + Portable/AppData Isolation)
+
+- **Context**: Shipping NIRA cleanly to Windows desktops requires resolving bundled read-only files (`VERSION`, `config/permissions.json`, `ui/static/`), handling `console=False` GUI stdio where `sys.stdout`/`sys.stderr` may be `None`, keeping `GuardianSupervisor` child relaunches functional without Python installed, and avoiding read-only CWD (`System32` or `Program Files`) write failures—without shadowing third-party `packaging` modules.
+- **Decision**: Centralize frozen/source resolution in `core/paths.py` (`resolve_resource`, `resolve_data_path`, `ensure_runtime_stdio`, `init_frozen_environment` supporting `%LOCALAPPDATA%\NIRA` vs portable `NIRA.portable` layout), keep PyInstaller spec/metadata under `distribution/` (`nira.spec`, `build_config.py`, `installer.iss`) with automated verification (`scripts/build_windows.py`), and extend `main.py` (`--version`, `--safe-mode`, `--supervisor`, `--guardian-ui`, `--voice`, `--hands-free`) and `guardian/supervisor.py`.
+- **Alternatives Considered**:
+  - `--onefile` self-extracting EXE (slow cold boot & temp cleanup overhead per launch) or naming the folder `packaging/` (which shadowed PyPI's `packaging.requirements`).
+- **Consequences**: Produces a fast, verified `--onedir` Windows distribution (`dist/NIRA/NIRA.exe`) and portable ZIP while preserving zero-side-effect relative paths for local development and tests.
+

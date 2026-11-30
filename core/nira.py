@@ -126,13 +126,20 @@ from web.page_fetcher import PageFetcher
 from web.research_engine import WebResearchEngine
 from web.search_engine import WebSearchEngine
 from threading import Condition, local
+from core.paths import get_app_dir, get_bundle_dir, get_data_dir, resolve_resource
 
 
 class NiraCore:
     @staticmethod
     def _load_dotenv_if_present() -> None:
         """Load variables from .env into os.environ if not already set."""
-        env_paths = [Path(".env"), Path(__file__).resolve().parent.parent / ".env"]
+        env_paths = [
+            Path(".env"),
+            get_app_dir() / ".env",
+            get_data_dir().parent / ".env",
+            get_bundle_dir() / ".env",
+            Path(__file__).resolve().parent.parent / ".env",
+        ]
         for p in env_paths:
             if p.is_file():
                 try:
@@ -533,7 +540,7 @@ class NiraCore:
             safe_mode=self.safe_mode,
             safe_mode_reason="Started in safe mode" if self.safe_mode else "",
         )
-        perm_file = Path("config/permissions.json")
+        perm_file = resolve_resource("config/permissions.json")
         if perm_file.is_file():
             self.guardian.checker.register_baseline(perm_file)
         self.tool_executor.emergency_stop_check = lambda: self.guardian.emergency_stop_triggered

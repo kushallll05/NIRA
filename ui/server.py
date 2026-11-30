@@ -7,9 +7,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from core.nira import NiraCore
+from core.paths import is_frozen, resolve_resource
 from ui.guardian_bridge import GuardianUIBridge
 
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = resolve_resource("ui/static")
+if not STATIC_DIR.exists():
+    STATIC_DIR = Path(__file__).parent / "static"
 
 
 class GuardianHTTPHandler(SimpleHTTPRequestHandler):
@@ -123,7 +126,8 @@ class GuardianHTTPHandler(SimpleHTTPRequestHandler):
 
 
 def create_server(core: NiraCore, host: str = "127.0.0.1", port: int = 8080) -> ThreadingHTTPServer:
-    STATIC_DIR.mkdir(parents=True, exist_ok=True)
+    if not is_frozen():
+        STATIC_DIR.mkdir(parents=True, exist_ok=True)
     handler_class = GuardianHTTPHandler
     handler_class.bridge = GuardianUIBridge(core)
     server = ThreadingHTTPServer((host, port), handler_class)

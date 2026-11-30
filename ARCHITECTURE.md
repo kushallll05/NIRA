@@ -118,7 +118,7 @@ flowchart TB
 
 | Directory | Files | Responsibility |
 |-----------|-------|----------------|
-| **`core/`** | `nira.py`, `bridge.py`, `runtime.py`, `events/{bus,event,types}.py`, `identity/identity.py`, `state/{manager,persistence,state}.py` | Central dependency container (`NiraCore`), thread-safe UI facade (`NiraCoreBridge`), continuous 100ms tick heartbeat (`NiraRuntime`), pub/sub `EventBus`, persistent SQLite state, identity (`NiraIdentity`). |
+| **`core/`** | `nira.py`, `bridge.py`, `paths.py`, `runtime.py`, `events/{bus,event,types}.py`, `identity/identity.py`, `state/{manager,persistence,state}.py` | Central dependency container (`NiraCore`), thread-safe UI facade (`NiraCoreBridge`), frozen/source path & stdio resolver (`core/paths.py`), continuous 100ms tick heartbeat (`NiraRuntime`), pub/sub `EventBus`, persistent SQLite state, identity (`NiraIdentity`). |
 | **`cognition/`** | `engine.py`, `context.py`, `intent.py`, `model.py`, `model_manager.py`, `ollama.py`, `openai_model.py`, `tool_selector.py` | Prompt assembly (`Context`), `CognitiveEngine` conversation/typos/aliases/intent classifier, `ModelManager` local-or-cloud routing, deterministic + LLM `ToolSelector`. |
 | **`conversation/`** | `manager.py`, `session.py`, `message.py` | Active session history, focus entity & topic tracking across turns. |
 | **`memory/`** | `manager.py`, `store.py`, `semantic.py`, `retriever.py`, `formation.py`, `models.py` | SQLite long-term memory (`nira_memory.db`), semantic vector embeddings (`TextEmbedder`, `data/semantic_memory.db`), hybrid ranking, automatic memory extraction. |
@@ -133,7 +133,9 @@ flowchart TB
 | **`voice/`** | `controller.py`, `pipeline.py`, `wake_word.py`, `run_voice.py` | Offline `"Hey Nira"` wake-word standby loop (`WakeWordDetector`, `WakeWordSession`), offline Whisper transcription (`faster-whisper`), Edge TTS + `pyttsx3` fallback, and `AdaptiveTextBuffer` concurrent streaming playback (`sounddevice`, `imageio-ffmpeg`). |
 | **`ui/`** | `orb_window.py`, `chat_window.py`, `control_center.py`, `preferences.py`, `guardian_bridge.py`, `server.py`, `static/{index.html,style.css,app.js}` | PyQt6 holographic 3D/depth floating orb (audio-reactive waveform aura, persisted geometry/opacity, screen/cam LEDs), obsidian/lime HUD console, 4-tab Desktop Control Center (including Voice Identity & PIN fallback), and local Guardian HTTP dashboard. |
 | **`config/`** | `permissions.json` | Risk-level and per-tool authorization rules (`safe`, `controlled`, `sensitive`, `critical`, `forbidden`). |
-| **Root** | `main.py`, `run_orb.py`, `requirements.txt`, `.env.example`, `VERSION` | Primary desktop entrypoint (`main.py`), standalone orb demo (`run_orb.py`), pinned dependencies, env template. |
+| **`distribution/`** | `build_config.py`, `nira.spec`, `installer.iss` | Phase 18 Windows distribution metadata, PyInstaller `--onedir` spec (`dist/NIRA/NIRA.exe`), bundle verifier, portable zip maker, and Inno Setup installer script. |
+| **`scripts/`** | `build_windows.py`, `diagnose_emma*.py` | Windows standalone bundle builder/verifier (`--check-only`, `--verify-only`, `--zip`) and TTS audio diagnostics. |
+| **Root** | `main.py`, `run_orb.py`, `requirements.txt`, `requirements-packaging.txt`, `.env.example`, `VERSION` | Unified GUI/CLI entrypoint (`main.py` supporting `--safe-mode`, `--supervisor`, `--guardian-ui`, `--voice`, `--hands-free`, `--version`), orb demo (`run_orb.py`), pinned runtime & packaging dependencies, env template. |
 
 ---
 

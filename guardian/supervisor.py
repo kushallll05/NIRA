@@ -11,7 +11,15 @@ import sys
 import time
 from typing import Any
 
+from core.paths import is_frozen
 from guardian.audit.logger import AuditLogger
+
+
+def default_supervisor_command() -> list[str]:
+    """Return the child launch command for source vs frozen Windows executables."""
+    if is_frozen():
+        return [sys.executable]
+    return [sys.executable, "main.py"]
 
 
 def write_heartbeat(heartbeat_file: str | Path = "data/guardian_heartbeat.json") -> None:
@@ -29,7 +37,7 @@ def write_heartbeat(heartbeat_file: str | Path = "data/guardian_heartbeat.json")
 
 @dataclass
 class SupervisorConfig:
-    command: list[str] = field(default_factory=lambda: [sys.executable, "main.py"])
+    command: list[str] = field(default_factory=default_supervisor_command)
     heartbeat_file: Path = Path("data/guardian_heartbeat.json")
     heartbeat_timeout: float = 15.0
     poll_interval: float = 1.0

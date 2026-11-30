@@ -1,6 +1,7 @@
 
 from dataclasses import dataclass
 
+from core.paths import resolve_resource
 from tools.base import Tool
 
 import json
@@ -109,6 +110,8 @@ class AuthorizationEngine:
         path: str | Path = "config/permissions.json",
     ) -> "AuthorizationEngine":
         config_path = Path(path)
+        if not config_path.is_file():
+            config_path = resolve_resource(path)
 
         with config_path.open("r", encoding="utf-8") as file:
             config = json.load(file)

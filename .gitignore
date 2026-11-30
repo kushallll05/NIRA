@@ -33,6 +33,7 @@ Thumbs.db
 build/
 dist/
 *.spec
+!distribution/nira.spec
 
 # Test / coverage
 .pytest_cache/

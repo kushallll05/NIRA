@@ -40,13 +40,14 @@ Copy-Item .env.example .env
 | **Voice CLI Loop** | `.venv\Scripts\python.exe -m voice.run_voice` | Starts interactive console voice input/output controller. |
 | **Standalone Orb Demo** | `.venv\Scripts\python.exe run_orb.py` | Launches orb UI in visual amplitude demo mode without `NiraCore`. |
 | **TTS Audio Diagnostics** | `.venv\Scripts\python.exe scripts\diagnose_emma.py` | Tests Edge TTS streaming (`diagnose_emma_ffmpeg.py` also tests FFmpeg decode + `sounddevice` playback). |
+| **Windows Bundle Build** | `.venv\Scripts\python.exe scripts\build_windows.py --zip` | Builds & verifies standalone `dist\NIRA\NIRA.exe` (`--check-only` validates readiness) + portable ZIP (`requirements-packaging.txt`). |
 
 ---
 
 ## 3. Running Tests
 
 ```powershell
-# Fast offline unit suite (67 unit test files; excludes live Chrome/network integration & socket server tests)
+# Fast offline unit suite (68 unit test files; excludes live Chrome/network integration & socket server tests)
 .venv\Scripts\python.exe -m pytest `
   --ignore=tests\test_browser_click_integration.py `
   --ignore=tests\test_browser_history.py `

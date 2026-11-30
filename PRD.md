@@ -97,6 +97,7 @@ Priorities: **P0** (Required for v1.0 release), **P1** (Important / core complet
 | FR-041 | P0 | Voice STT & streaming TTS | `VoiceController` (Faster-Whisper + Edge TTS + `pyttsx3` fallback) with Chat Screen `[MIC]` push-to-talk + `[WAKE]` hands-free controls speaks responses cleanly. | Implemented |
 | FR-042 | P1 | Advanced Frontend Control Center & Audio-Reactive HUD | Full desktop panel for goals, plan steps, memory inspector, Guardian/Evolution controls, persisted orb layout, and live TTS amplitude binding. | Implemented |
 | FR-043 | P2 | Dedicated offline wake word & speaker verification | Always-idle local `"Hey Nira"` standby wake-word loop (`WakeWordDetector`, `WakeWordSession`, `"stop listening"` / timeout) and MFCC biometric `SpeakerVerifier` separate from STT, with `ToolExecutor` enforcement, PIN fallback (`AuthSession`), and Control Center panel. | Implemented |
+| FR-044 | P2 | Windows standalone packaging | Standalone PyInstaller `--onedir` Windows distribution (`dist/NIRA/NIRA.exe`), portable ZIP builder (`scripts/build_windows.py --zip`), Inno Setup template (`distribution/installer.iss`), frozen path/stdio isolation (`core/paths.py`), and `--version`/`--supervisor`/`--guardian-ui`/`--safe-mode` CLI dispatch. | Implemented |
 
 ---
 

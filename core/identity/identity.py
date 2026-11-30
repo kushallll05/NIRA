@@ -1,10 +1,11 @@
 from dataclasses import dataclass, field
-from pathlib import Path
+
+from core.paths import resolve_resource
 
 
 def read_app_version(default: str = "0.1.0") -> str:
-    """Read the authoritative application version from the repository VERSION file."""
-    version_file = Path(__file__).resolve().parent.parent.parent / "VERSION"
+    """Read the authoritative application version from the repository or bundled VERSION file."""
+    version_file = resolve_resource("VERSION")
     if version_file.is_file():
         try:
             raw = version_file.read_text(encoding="utf-8").strip()
