@@ -8,7 +8,9 @@ from pathlib import Path
 import re
 import subprocess
 
+from guardian.boundary.trust import TrustBoundary
 from perception.permissions import PerceptionModality, PerceptionPermissionGate
+from perception.vision import VisionConnector
 
 
 @dataclass
@@ -19,6 +21,9 @@ class CameraFrameResult:
     height: int = 0
     png_bytes: bytes = b""
     saved_path: str = ""
+    analysis: str = ""
+    used_vlm: bool = False
+    vision_model: str = ""
     error: str = ""
     timestamp: str = ""
 
@@ -30,9 +35,13 @@ class CameraPerception:
         self,
         permission_gate: PerceptionPermissionGate,
         save_dir: str | Path = "data/perception/camera",
+        trust_boundary: TrustBoundary | None = None,
+        vision_connector: VisionConnector | None = None,
     ) -> None:
         self.permission_gate = permission_gate
         self.save_dir = Path(save_dir)
+        self.trust_boundary = trust_boundary or TrustBoundary()
+        self.vision_connector = vision_connector
 
     def _require_permission(self) -> None:
         if not self.permission_gate.is_allowed(PerceptionModality.CAMERA):
@@ -161,6 +170,51 @@ class CameraPerception:
                 device_name=dev_name,
                 error=f"Camera capture failed: {exc}",
             )
+
+    def analyze_frame(
+        self,
+        question: str = "Describe what you see in this camera image.",
+        device_index: int = 0,
+        save_to_disk: bool = False,
+        model: Any | None = None,
+        vision_connector: VisionConnector | None = None,
+    ) -> CameraFrameResult:
+        """Capture a webcam frame under camera permission and inspect it with the VLM connector."""
+        cap = self.capture_frame(
+            device_index=device_index,
+            save_to_disk=save_to_disk,
+        )
+        if not cap.success:
+            return cap
+
+        connector = VisionConnector.for_analysis(
+            connector=vision_connector or self.vision_connector,
+            model=model,
+            trust_boundary=self.trust_boundary,
+        )
+        if connector is None:
+            cap.success = False
+            cap.error = (
+                "No multimodal vision model configured for camera analysis "
+                "(pull an Ollama vision model such as 'qwen2.5vl:3b' or set NIRA_VISION_MODEL)."
+            )
+            return cap
+
+        vis = connector.analyze_image(
+            cap.png_bytes,
+            question=question,
+            source=f"camera:{cap.device_name or device_index}",
+            model=model,
+        )
+        if vis.success:
+            cap.analysis = vis.analysis
+            cap.used_vlm = True
+            cap.vision_model = vis.model_name
+            return cap
+
+        cap.success = False
+        cap.error = vis.error
+        return cap
 
     def _maybe_save(self, png_bytes: bytes, save_to_disk: bool) -> str:
         if not save_to_disk or not png_bytes:

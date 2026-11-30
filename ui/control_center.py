@@ -738,9 +738,17 @@ class NiraControlCenterWindow(QWidget):
         perc = sec.get("perception", {})
         scr = perc.get("screen", {})
         cam = perc.get("camera", {})
+        vis = perc.get("vision", {})
         scr_txt = f"ON ({int(scr.get('remaining_seconds', 0))}s)" if scr.get("active") else "OFF"
         cam_txt = f"ON ({int(cam.get('remaining_seconds', 0))}s)" if cam.get("active") else "OFF"
-        self.perception_state_label.setText(f"SCREEN: {scr_txt} | CAMERA: {cam_txt}")
+        vis_txt = (
+            f"{vis.get('model_name', 'VLM')} ({vis.get('provider', 'local')})"
+            if vis.get("available")
+            else "OCR FALLBACK"
+        )
+        self.perception_state_label.setText(
+            f"SCREEN: {scr_txt} | CAMERA: {cam_txt} | VLM: {vis_txt}"
+        )
 
         approvals = sec.get("pending_approvals", [])
         self.approval_combo.clear()

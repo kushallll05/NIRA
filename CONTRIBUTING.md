@@ -46,7 +46,7 @@ Copy-Item .env.example .env
 ## 3. Running Tests
 
 ```powershell
-# Fast offline unit suite (66 unit test files; excludes live Chrome/network integration & socket server tests)
+# Fast offline unit suite (67 unit test files; excludes live Chrome/network integration & socket server tests)
 .venv\Scripts\python.exe -m pytest `
   --ignore=tests\test_browser_click_integration.py `
   --ignore=tests\test_browser_history.py `

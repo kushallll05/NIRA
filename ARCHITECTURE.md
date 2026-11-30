@@ -33,7 +33,7 @@ flowchart TB
 
     subgraph Cognition["Cognition & Memory (cognition/, conversation/, memory/)"]
         Cog["CognitiveEngine (intent, cues, context, streaming)"]
-        MM["ModelManager (OllamaModel / OpenAIModel)"]
+        MM["ModelManager (OllamaModel / OpenAIModel / Vision VLM)"]
         Conv["ConversationManager & Session"]
         Mem["MemoryManager (MemoryStore + SemanticMemoryStore)"]
     end
@@ -51,9 +51,9 @@ flowchart TB
     subgraph SecurityTools["Security Boundary & Tools (security/, tools/)"]
         Exec["ToolExecutor (Policy + Voice Auth Gate)"]
         Auth["AuthorizationEngine + ApprovalManager"]
-        Reg["ToolRegistry (58 tools)"]
+        Reg["ToolRegistry (59 tools)"]
         Vault["SecureVault, PinAuthenticator & SpeakerVerifier"]
-        Perms["PerceptionPermissionGate (screen / camera)"]
+        Perms["PerceptionPermissionGate + VisionConnector (screen / camera)"]
         Tools["BrowserController / Desktop / Files / Web / Learning / Perception"]
     end
 
@@ -123,11 +123,11 @@ flowchart TB
 | **`conversation/`** | `manager.py`, `session.py`, `message.py` | Active session history, focus entity & topic tracking across turns. |
 | **`memory/`** | `manager.py`, `store.py`, `semantic.py`, `retriever.py`, `formation.py`, `models.py` | SQLite long-term memory (`nira_memory.db`), semantic vector embeddings (`TextEmbedder`, `data/semantic_memory.db`), hybrid ranking, automatic memory extraction. |
 | **`autonomy/`** | `controller.py`, `goals.py`, `internal_loop.py`, `observation.py`, `decision.py`, `planning.py`, `action_builder.py`, `action_resolver.py`, `action_runner.py`, `plan_executor.py`, `evaluation.py`, `recovery.py`, `initiative/{engine,opportunity,scheduler,suggester}.py` | Goal queue (`GoalManager`), autonomous cognitive loop, LLM + deterministic plan generation, step resolution/execution, bounded failure retries/replans (`max_retries=2`, `max_replans=2`), and Phase 10 proactive scheduling (`AutonomyLevel`). |
-| **`tools/`** | `base.py`, `action.py`, `result.py`, `registry.py`, `executor.py`, `hash_tool.py`, `crypto_security.py`, `browser/browser.py`, `desktop/{controller,desktop_tools}.py`, `files/{controller,file_tools}.py`, `learning/tools.py`, `perception/tools.py`, `vault/tools.py`, `web/tools.py` | 58 registered tools across 7 categories. `ToolExecutor` is the mandatory security chokepoint between cognition/autonomy and every tool. |
+| **`tools/`** | `base.py`, `action.py`, `result.py`, `registry.py`, `executor.py`, `hash_tool.py`, `crypto_security.py`, `browser/browser.py`, `desktop/{controller,desktop_tools}.py`, `files/{controller,file_tools}.py`, `learning/tools.py`, `perception/tools.py`, `vault/tools.py`, `web/tools.py` | 59 registered tools across 7 categories. `ToolExecutor` is the mandatory security chokepoint between cognition/autonomy and every tool. |
 | **`security/`** | `authentication/{pin,session,speaker}.py`, `authorization/{authorization,approval}.py`, `vault/{crypto,vault}.py` | PIN auth, MFCC biometric `SpeakerVerifier`, session lockouts, `config/permissions.json` risk-policy enforcement, TTL-bounded approval queue, encrypted `SecureVault` storage (`data/vault/`). |
 | **`web/`** | `search_engine.py`, `search_providers.py`, `tavily_tracker.py`, `cache.py`, `page_fetcher.py`, `content_extractor.py`, `browser_fallback.py`, `relevance_ranker.py`, `source_verifier.py`, `citation_manager.py`, `summarizer.py`, `research_engine.py`, `models.py` | Multi-provider search cascade (Tavily w/ 1,000/mo tracker -> Brave -> SerpAPI -> Google News RSS -> Bing -> DuckDuckGo), HTTP retrieval, prompt-injection stripping, relevance scoring, citation-grounded synthesis. |
 | **`learning/`** | `web/{searcher,extractor,verifier,knowledge_base,learner}.py`, `demonstration/{models,recorder,extractor,storage,runner}.py`, `experience/{models,journal,reflector}.py` | Verified web fact caching (`KnowledgeBase`), record-extract-replay UI/tool workflows, and post-goal experience reflection (`ExperienceJournal`). |
-| **`perception/`** | `permissions.py`, `screen.py`, `camera.py` | Phase 12 Multimodal Perception: OFF-by-default expiring `PerceptionPermissionGate`, Win32 GDI screen capture + WinRT/Tesseract/Win32 OCR sanitized via `TrustBoundary`, and DirectShow/OpenCV camera snapshot capture. |
+| **`perception/`** | `permissions.py`, `screen.py`, `camera.py`, `vision.py`, `routing.py` | Phase 12 & 17 Multimodal Perception + VLM Vision Connector: OFF-by-default expiring `PerceptionPermissionGate`, Win32 GDI screen capture + WinRT/Tesseract/Win32 OCR, DirectShow/OpenCV camera frames, local-first Ollama/external `VisionConnector` (`perception.read_screen`, `perception.analyze_camera`), unified perception routing, and `TrustBoundary` sanitization. |
 | **`guardian/`** | `watchdog.py`, `supervisor.py`, `updater.py`, `health/monitor.py`, `integrity/checker.py`, `recovery/{coordinator,restart}.py`, `repair/manager.py`, `boundary/trust.py`, `audit/logger.py`, `evolution/{guard,journal}.py` | Independent runtime protection (`NiraGuardian`), external OS process monitor (`GuardianSupervisor`), disk checkpointed updates/rollback (`UpdateManager`), `TrustBoundary`, and secret-redacting `AuditLogger`. |
 | **`evolution/`** | `engine.py`, `models.py`, `sandbox/workspace.py`, `testing/runner.py`, `versions/registry.py` | Phase 14 Evolution Engine: isolated sandbox workspace, `pytest` runner, security review (`EvolutionGuard` + static dangerous-call checks), persistent `VersionRegistry`, and automatic health-check rollback. |
 | **`voice/`** | `controller.py`, `pipeline.py`, `wake_word.py`, `run_voice.py` | Offline `"Hey Nira"` wake-word standby loop (`WakeWordDetector`, `WakeWordSession`), offline Whisper transcription (`faster-whisper`), Edge TTS + `pyttsx3` fallback, and `AdaptiveTextBuffer` concurrent streaming playback (`sounddevice`, `imageio-ffmpeg`). |

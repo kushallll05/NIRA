@@ -16,6 +16,8 @@ SCREEN_ACCESS_GRANTED = "security.screen_access_granted"
 SCREEN_ACCESS_REVOKED = "security.screen_access_revoked"
 CAMERA_ACCESS_GRANTED = "security.camera_access_granted"
 CAMERA_ACCESS_REVOKED = "security.camera_access_revoked"
+VISION_ANALYSIS_COMPLETED = "perception.vision_analysis_completed"
+VISION_ANALYSIS_FAILED = "perception.vision_analysis_failed"
 
 PROCESSING_STARTED = "processing.started"
 THINKING_STARTED = "thinking.started"

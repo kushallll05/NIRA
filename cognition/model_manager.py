@@ -18,6 +18,7 @@ class ModelManager(LanguageModel):
         mode: str = "local",
         fallback_enabled: bool = True,
         fallback_model: LanguageModel | None = None,
+        vision_model: LanguageModel | None = None,
     ) -> None:
         if mode not in self.VALID_MODES:
             raise ValueError(
@@ -33,8 +34,59 @@ class ModelManager(LanguageModel):
         self.local_model = local_model
         self.external_model = external_model
         self.fallback_model = fallback_model
+        self.vision_model = vision_model
         self.mode = mode
         self.fallback_enabled = fallback_enabled
+
+    @staticmethod
+    def _supports_vision(model: object | None) -> bool:
+        if model is None or not callable(getattr(model, "generate_with_images", None)):
+            return False
+        flag = getattr(model, "supports_vision", None)
+        if flag is None:
+            return True
+        return bool(flag() if callable(flag) else flag)
+
+    def generate_with_images(
+        self,
+        prompt: str,
+        images_b64: list[str] | tuple[str, ...],
+        system_prompt: str | None = None,
+    ) -> str:
+        """Route multimodal vision requests strictly honoring local/external/auto privacy mode."""
+        if self.mode == "external":
+            if not self._supports_vision(self.external_model):
+                raise RuntimeError("Configured external model does not support multimodal vision.")
+            return self.external_model.generate_with_images(prompt, images_b64, system_prompt)
+
+        local_candidates = [
+            cand
+            for cand in (self.vision_model, self.local_model, self.fallback_model)
+            if self._supports_vision(cand)
+        ]
+        last_error: RuntimeError | None = None
+        for cand in local_candidates:
+            try:
+                return cand.generate_with_images(prompt, images_b64, system_prompt)
+            except RuntimeError as exc:
+                last_error = exc
+                if not self.fallback_enabled:
+                    raise
+
+        if (
+            self.mode == "auto"
+            and self.fallback_enabled
+            and self._supports_vision(self.external_model)
+        ):
+            logger.warning(
+                "Local vision model unavailable or failed. Falling back to external model.",
+                exc_info=last_error is not None,
+            )
+            return self.external_model.generate_with_images(prompt, images_b64, system_prompt)
+
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("No multimodal vision model is configured.")
 
     def generate(
         self,

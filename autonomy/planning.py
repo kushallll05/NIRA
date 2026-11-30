@@ -8,6 +8,7 @@ from uuid import uuid4
 from autonomy.goals import Goal
 from cognition.model import LanguageModel
 from cognition.tool_selector import ToolSelector
+from perception.routing import match_perception_command
 from tools.action import Action
 from tools.browser.browser import clean_search_query
 
@@ -625,6 +626,8 @@ class PlanningEngine:
     def _extract_direct_single_step(text: str) -> str | None:
         if not text:
             return None
+        if match_perception_command(text) is not None:
+            return text.strip()
         lowered = text.strip().lower()
 
         known_targets = (

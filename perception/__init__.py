@@ -5,6 +5,7 @@ from perception.permissions import (
     PermissionGrant,
 )
 from perception.screen import ScreenCaptureResult, ScreenPerception
+from perception.vision import VisionAnalysisResult, VisionConnector
 
 __all__ = [
     "CameraFrameResult",
@@ -14,5 +15,7 @@ __all__ = [
     "PermissionGrant",
     "ScreenCaptureResult",
     "ScreenPerception",
+    "VisionAnalysisResult",
+    "VisionConnector",
 ]
 

@@ -1,4 +1,5 @@
 from tools.perception.tools import (
+    PerceptionAnalyzeCameraTool,
     PerceptionCaptureCameraTool,
     PerceptionCaptureScreenTool,
     PerceptionGrantAccessTool,
@@ -8,6 +9,7 @@ from tools.perception.tools import (
 )
 
 __all__ = [
+    "PerceptionAnalyzeCameraTool",
     "PerceptionCaptureCameraTool",
     "PerceptionCaptureScreenTool",
     "PerceptionGrantAccessTool",

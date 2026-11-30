@@ -77,6 +77,7 @@ Priorities: **P0** (Required for v1.0 release), **P1** (Important / core complet
 | FR-022 | P0 | Multi-provider Web Intelligence + Tavily tracking | Cascade across Tavily (monthly `data/tavily_credits.json` budget), Brave, SerpAPI, Google News RSS, Bing, DDG without launching visible Chrome in background. | Implemented |
 | FR-023 | P1 | Learning by Demonstration & Experience Reflection | Record/extract/replay workflows (`learning/demonstration/`) and store execution reflections (`learning/experience/`). | Implemented |
 | FR-024 | P1 | Explicit, temporary Screen & Camera perception | `PerceptionPermissionGate` keeps screen/camera OFF by default, auto-expires grants, sanitizes OCR text via `TrustBoundary`, and updates UI indicators. | Implemented |
+| FR-025 | P2 | Multimodal VLM Vision Connector | `VisionConnector` routes permitted screen/camera PNGs to local Ollama VLMs (`NIRA_VISION_MODEL` / `/api/tags` discovery) or authorized external VLMs (`NIRA_VISION_EXTERNAL`) alongside OCR fallback, hardened by `TrustBoundary` (`perception.read_screen`, `perception.analyze_camera`). | Implemented |
 
 ### 4.4 Security, Approvals, Guardian & Evolution
 

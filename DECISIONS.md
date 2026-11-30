@@ -106,3 +106,14 @@ This document captures key architectural and technical decisions made across NIR
   - Direct in-place patching without isolated workspace testing or health verification.
 - **Consequences**: Protects critical core, security, and guardian paths while making automated validation and rollback prerequisites for applying changes.
 
+---
+
+## ADR-011: Local-First Multimodal VLM Vision Connector with TrustBoundary Hardening
+
+- **Context**: Screen OCR (`pytesseract` / WinRT) extracts text strings but misses visual UI layout, icons, diagrams, and camera objects, while forwarding desktop screenshots or webcam frames blindly to cloud APIs creates severe privacy exposure.
+- **Decision**: Implement `VisionConnector` (`perception/vision.py`) paired with multimodal `generate_with_images()` support across `OllamaModel`, `OpenAIModel`, and `ModelManager`. Default to local Ollama vision models (`NIRA_VISION_MODEL` or `/api/tags` discovery), block external vision transmission in `"local"` mode unless explicitly enabled (`NIRA_VISION_EXTERNAL` / `"external"` / `"auto"`), preserve OCR fallback when no VLM is configured, and sanitize both prompts and outputs through `TrustBoundary`.
+- **Alternatives Considered**:
+  - Requiring a cloud OpenAI API key for all visual perception.
+  - Passing raw screenshots directly into text-only models.
+- **Consequences**: Preserves offline privacy and zero-regression OCR fallback while enabling genuine visual understanding across both `perception.read_screen` and `perception.analyze_camera`.
+

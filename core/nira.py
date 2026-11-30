@@ -101,8 +101,9 @@ from tools.learning import (
     QueryKnowledgeTool,
     RecheckKnowledgeTool,
 )
-from perception import CameraPerception, PerceptionPermissionGate, ScreenPerception
+from perception import CameraPerception, PerceptionPermissionGate, ScreenPerception, VisionConnector
 from tools.perception import (
+    PerceptionAnalyzeCameraTool,
     PerceptionCaptureCameraTool,
     PerceptionCaptureScreenTool,
     PerceptionGrantAccessTool,
@@ -218,12 +219,20 @@ class NiraCore:
             if os.getenv("OPENAI_API_KEY"):
                 external_model = OpenAIModel()
 
+            vision_model_name = os.getenv("NIRA_VISION_MODEL", "").strip()
+            vision_model = (
+                OllamaModel(model_name=vision_model_name, vision_capable=True)
+                if vision_model_name
+                else None
+            )
+
             self.model = ModelManager(
                 local_model=local_model,
                 external_model=external_model,
                 mode=mode,
                 fallback_enabled=fallback_enabled,
                 fallback_model=fallback_model,
+                vision_model=vision_model,
             )
 
         # Memory and Conversation
@@ -423,19 +432,42 @@ class NiraCore:
             registry=self.tool_registry,
         )
 
-        # Multimodal Perception (Phase 12) — OFF by default until explicitly granted
+        # Multimodal Perception & VLM Connector (Phase 12 / 17) — OFF by default until explicitly granted
         self.perception_gate = PerceptionPermissionGate(
             events=self.events,
             audit_logger=self.tool_executor.audit_logger,
         )
-        self.screen_perception = ScreenPerception(permission_gate=self.perception_gate)
-        self.camera_perception = CameraPerception(permission_gate=self.perception_gate)
+        self.vision_connector = VisionConnector(
+            model=self.model,
+            events=self.events,
+        )
+        self.screen_perception = ScreenPerception(
+            permission_gate=self.perception_gate,
+            vision_connector=self.vision_connector,
+        )
+        self.camera_perception = CameraPerception(
+            permission_gate=self.perception_gate,
+            vision_connector=self.vision_connector,
+        )
         self.tool_registry.register(PerceptionStatusTool(permission_gate=self.perception_gate))
         self.tool_registry.register(PerceptionGrantAccessTool(permission_gate=self.perception_gate))
         self.tool_registry.register(PerceptionRevokeAccessTool(permission_gate=self.perception_gate))
         self.tool_registry.register(PerceptionCaptureScreenTool(screen=self.screen_perception))
-        self.tool_registry.register(PerceptionReadScreenTool(screen=self.screen_perception, model=self.model))
+        self.tool_registry.register(
+            PerceptionReadScreenTool(
+                screen=self.screen_perception,
+                model=self.model,
+                vision_connector=self.vision_connector,
+            )
+        )
         self.tool_registry.register(PerceptionCaptureCameraTool(camera=self.camera_perception))
+        self.tool_registry.register(
+            PerceptionAnalyzeCameraTool(
+                camera=self.camera_perception,
+                model=self.model,
+                vision_connector=self.vision_connector,
+            )
+        )
         self.workflow_runner = WorkflowRunner(
             tool_executor=self.tool_executor,
             store=self.workflow_store,
@@ -605,8 +637,14 @@ class NiraCore:
         self.tool_executor.approval_manager.cancel_all_pending()
 
     def perception_status(self) -> dict:
-        """Return active screen & camera perception grant status."""
-        return self.perception_gate.status()
+        """Return active screen & camera perception grant status alongside VLM diagnostics."""
+        status = self.perception_gate.status()
+        status["vision"] = self.vision_connector.status()
+        return status
+
+    def vision_status(self, refresh: bool = False) -> dict:
+        """Return diagnostics for the multimodal VLM Vision Connector."""
+        return self.vision_connector.status(refresh=refresh)
 
     def guardian_status(self) -> dict:
         """

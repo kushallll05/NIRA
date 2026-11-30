@@ -41,6 +41,13 @@ class TrustBoundary:
             "injection_details": details,
         }
 
+    def sanitize_external_text(self, content: Any) -> str:
+        """Neutralize prompt-injection directives inside external OCR or vision text."""
+        text = str(content or "")
+        for regex, _reason in self._compiled:
+            text = regex.sub("[FILTERED_UNTRUSTED_INSTRUCTION]", text)
+        return text.strip()
+
     def sanitize_for_prompt(self, content: str, source: str = "external") -> str:
         text = str(content)
         detected, details = self.detect_injection(text)

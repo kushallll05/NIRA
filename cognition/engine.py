@@ -8,6 +8,7 @@ from cognition.model import LanguageModel
 from conversation.manager import ConversationManager
 from memory.formation import MemoryFormation
 from memory.manager import MemoryManager
+from perception.routing import match_perception_command
 
 
 _ACTION_VERBS = (
@@ -914,6 +915,20 @@ class CognitiveEngine:
         }
         for pat, repl in query_typos.items():
             lowered = re.sub(pat, repl, lowered, flags=re.IGNORECASE)
+
+        # Screen & camera perception / VLM visual inspection queries
+        perc_match = match_perception_command(lowered)
+        if perc_match is not None:
+            _tool_name, _args, perc_target = perc_match
+            clean_title = (text.strip().rstrip(".!?") or lowered).strip()
+            return Intent(
+                name="action_request",
+                confidence=0.92,
+                requires_action=True,
+                action_type="system",
+                goal_title=clean_title[:1].upper() + clean_title[1:],
+                extracted_target=perc_target,
+            )
 
         # Platform-first search pattern: e.g. "in youtube search animal", "on youtube find python", "youtube search animal"
         prep_search_match = re.match(

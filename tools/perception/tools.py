@@ -7,6 +7,7 @@ from typing import Any
 from perception.camera import CameraPerception
 from perception.permissions import PerceptionModality, PerceptionPermissionGate
 from perception.screen import ScreenPerception
+from perception.vision import VisionConnector
 from tools.base import Tool
 from tools.result import ToolResult
 
@@ -142,14 +143,23 @@ class PerceptionCaptureScreenTool(Tool):
 
 class PerceptionReadScreenTool(Tool):
     name = "perception.read_screen"
-    description = "Capture screen and extract visible OCR/UI text under explicit permission."
+    description = (
+        "Capture screen, extract visible OCR/UI text, and analyze visually via VLM/LLM "
+        "under explicit screen permission."
+    )
     risk_level = "controlled"
     argument_schema: dict[str, str] = {}
     optional_arguments = {"active_window_only", "question", "save_to_disk"}
 
-    def __init__(self, screen: ScreenPerception, model: Any | None = None) -> None:
+    def __init__(
+        self,
+        screen: ScreenPerception,
+        model: Any | None = None,
+        vision_connector: VisionConnector | None = None,
+    ) -> None:
         self.screen = screen
         self.model = model
+        self.vision_connector = vision_connector
 
     def execute(self, arguments: dict[str, Any]) -> ToolResult:
         active_only = bool(arguments.get("active_window_only", False))
@@ -159,6 +169,7 @@ class PerceptionReadScreenTool(Tool):
             active_window_only=active_only,
             question=question,
             model=self.model,
+            vision_connector=self.vision_connector,
             save_to_disk=save_to_disk,
         )
         if not cap.success:
@@ -171,10 +182,65 @@ class PerceptionReadScreenTool(Tool):
                 "window_title": cap.window_title,
                 "ocr_text": cap.ocr_text,
                 "analysis": cap.analysis,
+                "used_vlm": cap.used_vlm,
+                "vision_model": cap.vision_model,
                 "saved_path": cap.saved_path,
                 "timestamp": cap.timestamp,
             },
             message=cap.analysis or cap.ocr_text or f"Screen read ({cap.window_title}).",
+        )
+
+
+class PerceptionAnalyzeCameraTool(Tool):
+    name = "perception.analyze_camera"
+    description = (
+        "Capture a camera frame and analyze it visually using the multimodal VLM connector "
+        "(requires explicit temporary camera permission)."
+    )
+    risk_level = "controlled"
+    argument_schema: dict[str, str] = {}
+    optional_arguments = {"question", "device_index", "save_to_disk"}
+
+    def __init__(
+        self,
+        camera: CameraPerception,
+        model: Any | None = None,
+        vision_connector: VisionConnector | None = None,
+    ) -> None:
+        self.camera = camera
+        self.model = model
+        self.vision_connector = vision_connector
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        question = (
+            str(arguments.get("question", "")).strip()
+            or "Describe what you see in this camera image."
+        )
+        device_index = int(arguments.get("device_index", 0))
+        save_to_disk = bool(arguments.get("save_to_disk", False))
+        frame = self.camera.analyze_frame(
+            question=question,
+            device_index=device_index,
+            save_to_disk=save_to_disk,
+            model=self.model,
+            vision_connector=self.vision_connector,
+        )
+        if not frame.success:
+            return ToolResult(success=False, tool_name=self.name, error=frame.error)
+        return ToolResult(
+            success=True,
+            tool_name=self.name,
+            verified=True,
+            data={
+                "device_name": frame.device_name,
+                "analysis": frame.analysis,
+                "used_vlm": frame.used_vlm,
+                "vision_model": frame.vision_model,
+                "bytes": len(frame.png_bytes),
+                "saved_path": frame.saved_path,
+                "timestamp": frame.timestamp,
+            },
+            message=frame.analysis or f"Analyzed camera frame from {frame.device_name}.",
         )
 
 
