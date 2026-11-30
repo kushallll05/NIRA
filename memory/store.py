@@ -30,23 +30,46 @@ class MemoryStore:
         return connection
 
     def _initialize_database(self) -> None:
-        with self._connect() as connection:
-            connection.execute("""
-                CREATE TABLE IF NOT EXISTS memories (
-                    memory_id TEXT PRIMARY KEY,
-                    content TEXT NOT NULL,
-                    memory_type TEXT NOT NULL,
-                    importance REAL NOT NULL,
-                    created_at TEXT NOT NULL,
-                    last_accessed TEXT,
-                    metadata TEXT NOT NULL
-                )
-            """)
-            connection.execute("""
-                CREATE INDEX IF NOT EXISTS
-                idx_memories_importance_created
-                ON memories (importance DESC, created_at DESC)
-            """)
+        try:
+            self._create_schema()
+        except sqlite3.DatabaseError:
+            self._quarantine_corrupted_database()
+            self._create_schema()
+
+    def _create_schema(self) -> None:
+        connection = self._connect()
+        try:
+            with connection:
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS memories (
+                        memory_id TEXT PRIMARY KEY,
+                        content TEXT NOT NULL,
+                        memory_type TEXT NOT NULL,
+                        importance REAL NOT NULL,
+                        created_at TEXT NOT NULL,
+                        last_accessed TEXT,
+                        metadata TEXT NOT NULL
+                    )
+                """)
+                connection.execute("""
+                    CREATE INDEX IF NOT EXISTS
+                    idx_memories_importance_created
+                    ON memories (importance DESC, created_at DESC)
+                """)
+        finally:
+            connection.close()
+
+    def _quarantine_corrupted_database(self) -> None:
+        """Preserve a corrupted SQLite file with a timestamp suffix before recreating."""
+        if not self.database_path.exists():
+            return
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+        backup_path = self.database_path.with_name(f"{self.database_path.name}.corrupt.{stamp}")
+        self.database_path.replace(backup_path)
+        for suffix in ("-wal", "-shm"):
+            sidecar = self.database_path.with_name(f"{self.database_path.name}{suffix}")
+            if sidecar.exists():
+                sidecar.unlink(missing_ok=True)
 
     def save(self, memory: Memory) -> None:
         content = memory.content.strip()

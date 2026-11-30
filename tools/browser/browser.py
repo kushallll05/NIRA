@@ -1005,7 +1005,7 @@ class BrowserController:
             )
 
     @_run_on_browser_thread
-    def close_tab(self, index: int) -> ToolResult:
+    def close_tab(self, index: int = -1) -> ToolResult:
         self._ensure_active_page()
         if self._context is None:
             return ToolResult(
@@ -1015,6 +1015,9 @@ class BrowserController:
             )
 
         pages = [p for p in getattr(self._context, "pages", []) if self._is_active_page(p)]
+
+        if index == -1 and pages:
+            index = pages.index(self._page) if self._page in pages else len(pages) - 1
 
         if index < 0 or index >= len(pages):
             return ToolResult(
@@ -1488,6 +1491,9 @@ class BrowserCloseTabTool(Tool):
 
     argument_schema = {
         "index": "integer",
+    }
+    optional_arguments = {
+        "index",
     }
 
     def __init__(self, controller: BrowserController) -> None:

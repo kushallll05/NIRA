@@ -50,6 +50,13 @@ class FileController:
         except Exception:
             return False
 
+    def _is_secret_file(self, path: Path) -> bool:
+        """Block direct reads of local credential files such as .env."""
+        name = path.name.lower()
+        if name in {".env.example", ".env.template", ".env.sample"}:
+            return False
+        return name == ".env" or name.startswith(".env.")
+
     # -------------------------------------------------------------------------
     # Core File Operations
     # -------------------------------------------------------------------------
@@ -62,7 +69,21 @@ class FileController:
             return ToolResult(
                 success=False,
                 tool_name="file.read_text",
-                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
+                error="Access denied: Secure Vault storage is protected from standard file operations.",
+            )
+
+        if self._is_secret_file(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.read_text",
+                error="Access denied: Environment secret files cannot be read via file tools.",
+            )
+
+        if self._is_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name="file.read_text",
+                error="Access denied: System-protected directory cannot be read via file tools.",
             )
 
         if not resolved.exists():
