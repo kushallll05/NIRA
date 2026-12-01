@@ -1,11 +1,15 @@
 from dataclasses import dataclass
 from datetime import datetime
 
+VALID_INTERACTION_MODES = ("normal", "silent", "voice", "dnd", "private")
+
+
 @dataclass
 class NiraState:
     current_task: str | None = None
     current_focus: str | None = None
     mode: str = "idle"
+    interaction_mode: str = "normal"
     is_listening: bool = False
     is_speaking: bool = False
     last_interaction: datetime | None = None
@@ -26,6 +30,7 @@ class NiraState:
             "current_task": self.current_task,
             "current_focus": self.current_focus,
             "mode": self.mode,
+            "interaction_mode": self.interaction_mode,
             "is_listening": self.is_listening,
             "is_speaking": self.is_speaking,
             "last_interaction": (
@@ -80,6 +85,13 @@ class NiraState:
             self.last_interaction = last_interaction
         else:
             self.last_interaction = None
+
+        interaction_mode = snapshot.get("interaction_mode", "normal")
+        self.interaction_mode = (
+            interaction_mode
+            if interaction_mode in VALID_INTERACTION_MODES
+            else "normal"
+        )
 
         # Never resume transient activity from a saved snapshot.
         self.mode = "idle"

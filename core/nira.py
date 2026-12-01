@@ -127,6 +127,15 @@ from web.research_engine import WebResearchEngine
 from web.search_engine import WebSearchEngine
 from threading import Condition, local
 from core.paths import get_app_dir, get_bundle_dir, get_data_dir, resolve_resource
+from core.state.state import NiraState, VALID_INTERACTION_MODES
+from tools.communication import (
+    CommDraftMessageTool,
+    CommExtractActionItemsTool,
+    CommListDraftsTool,
+    CommRewriteTextTool,
+    CommSendEmailTool,
+    CommunicationController,
+)
 
 
 class NiraCore:
@@ -483,6 +492,18 @@ class NiraCore:
         self.tool_registry.register(ListWorkflowsTool(store=self.workflow_store))
         self.tool_registry.register(RunWorkflowTool(runner=self.workflow_runner, store=self.workflow_store))
         self.tool_registry.register(QueryExperienceTool(reflector=self.experience_reflector))
+
+        # Communication & Productivity Tools (Phase 20)
+        self.communication_controller = CommunicationController(
+            model=self.model,
+            vault=self.vault,
+        )
+        self.tool_registry.register(CommDraftMessageTool(controller=self.communication_controller))
+        self.tool_registry.register(CommListDraftsTool(controller=self.communication_controller))
+        self.tool_registry.register(CommRewriteTextTool(controller=self.communication_controller))
+        self.tool_registry.register(CommExtractActionItemsTool(controller=self.communication_controller))
+        self.tool_registry.register(CommSendEmailTool(controller=self.communication_controller))
+        self.memory_formation.enabled = (self.state.interaction_mode != "private")
         self.tool_selector = ToolSelector(
             model=self.model,
             registry=self.tool_registry,
@@ -987,6 +1008,32 @@ class NiraCore:
         )
 
         return response
+
+    # --- Multimodal Interaction Modes (Phase 20) ---
+
+    def set_interaction_mode(self, mode: str) -> bool:
+        """Switch Nira's interaction mode: normal, silent, voice, dnd, or private."""
+        normalized = str(mode or "").strip().lower()
+        if normalized not in VALID_INTERACTION_MODES:
+            return False
+        previous = self.state.snapshot()
+        self.state.interaction_mode = normalized
+        self.memory_formation.enabled = (normalized != "private")
+        self.events.publish(
+            NiraEvent(
+                name="state.changed",
+                data={"previous": previous, "current": self.state.snapshot()},
+            )
+        )
+        return True
+
+    def get_interaction_mode(self) -> str:
+        """Return the active multimodal interaction mode."""
+        return self.state.interaction_mode
+
+    def should_speak(self) -> bool:
+        """Return whether TTS voice output should play in the current mode."""
+        return self.state.interaction_mode not in {"silent", "dnd"}
 
     # --- Initiative & Autonomy Controls (Phase 10) ---
 

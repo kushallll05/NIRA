@@ -26,6 +26,7 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Phase 17 — Multimodal VLM Vision Connector**: Local-first Ollama / optional OpenAI vision connector (`perception/vision.py`: `VisionConnector`), multimodal `generate_with_images()` across `OllamaModel`, `OpenAIModel`, and `ModelManager`, `ScreenPerception` VLM + OCR fusion w/ fallback, `CameraPerception.analyze_frame()` + `perception.analyze_camera`, `TrustBoundary.sanitize_external_text()`, unified intent/tool routing (`perception/routing.py`), and Control Center VLM telemetry.
 - [x] **Phase 18 — Windows Packaging**: Frozen path & stdio runtime isolation (`core/paths.py`), frozen-safe config/resource/supervisor/CLI dispatch (`main.py`, `guardian/supervisor.py`, `core/identity/identity.py`, `security/authorization/authorization.py`, `ui/server.py`, `core/nira.py`), PyInstaller spec + Inno Setup installer (`distribution/{build_config.py,nira.spec,installer.iss}`), automated builder (`scripts/build_windows.py`), verified `dist\NIRA\NIRA.exe` (`642.7 MB` / `753` files) & `NIRA-1.6.0-win64-portable.zip` (`240.2 MB`), and 5 packaging tests (`tests/test_phase18_packaging.py`).
 - [x] **Phase 19 — QA Hardening & Security Consistency**: Full-system QA audit (`NIRA_QA_REPORT.md`), `browser.close_tab` default active-tab fix (`tools/browser/browser.py`), corrupted SQLite quarantine & recovery (`memory/store.py`), unified `_check_access` vault/`.env`/system-directory boundaries across all `FileController` methods (`tools/files/controller.py`), plus regression and hardening tests (`tests/test_qa_regressions.py`, `tests/test_phase19_hardening.py`).
+- [x] **Phase 20 — Communication & Productivity + Multimodal Modes**: Added `CommunicationController` and 5 `comm.*` tools (`comm.draft_message`, `comm.list_drafts`, `comm.rewrite_text`, `comm.extract_action_items`, and `sensitive`-gated `comm.send_email` via vault SMTP) in `tools/communication/`, plus `NiraState.interaction_mode` (`normal`, `silent`, `voice`, `dnd`, `private`) with `should_speak()` and private-mode memory suppression (`core/state/state.py`, `memory/formation.py`, `core/nira.py`), verified by `tests/test_phase20_communication_and_modes.py`.
 
 ---
 
@@ -38,7 +39,8 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Commit Chat Screen Mic & Wake UI**: Committed in `92e496b`.
 - [x] **Commit Phase 17 Multimodal VLM Vision Connector**: Committed in `8f26a5f`.
 - [x] **Commit Phase 18 Windows Packaging**: Committed in `c303308`.
-- [ ] **Commit Phase 19 QA Hardening & Security Consistency**: Stage and commit `tools/browser/browser.py`, `tools/files/controller.py`, `memory/store.py`, `tests/test_qa_regressions.py`, `tests/test_phase19_hardening.py`, `NIRA_QA_REPORT.md`, and `TASKS.md`.
+- [x] **Commit Phase 19 QA Hardening & Security Consistency**: Committed in `7bc8ecb`.
+- [ ] **Commit Phase 20 Communication & Multimodal Modes**: Stage and commit `tools/communication/`, `core/state/state.py`, `memory/formation.py`, `core/nira.py`, `tests/test_phase20_communication_and_modes.py`, and `TASKS.md`.
 
 ---
 

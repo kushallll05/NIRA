@@ -102,6 +102,7 @@ class MemoryFormation:
 
     def __init__(self, memory: MemoryManager) -> None:
         self.memory = memory
+        self.enabled: bool = True
 
     def evaluate(self, user_input: str) -> MemoryDecision:
         """Determine whether a message contains lasting information."""
@@ -211,6 +212,8 @@ class MemoryFormation:
 
     def process(self, user_input: str) -> Memory | None:
         """Store useful information without guessing what to overwrite."""
+        if not self.enabled:
+            return None
 
         decision = self.evaluate(user_input)
         if not decision.should_remember:
