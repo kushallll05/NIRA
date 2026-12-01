@@ -22,11 +22,13 @@ class NiraCoreBridge:
 
         try:
             response_text = self.core.chat(user_prompt)
-            self.current_state = "speaking"
+            should_speak = getattr(self.core, "should_speak", lambda: True)()
+            self.current_state = "speaking" if should_speak else "idle"
 
             return {
                 "state": self.current_state,
                 "response": response_text,
+                "should_speak": should_speak,
             }
 
         except Exception as exc:
@@ -67,10 +69,12 @@ class NiraCoreBridge:
         self.current_state = "thinking"
         try:
             response_text = executor_fn()
-            self.current_state = "speaking"
+            should_speak = getattr(self.core, "should_speak", lambda: True)()
+            self.current_state = "speaking" if should_speak else "idle"
             return {
                 "state": self.current_state,
                 "response": response_text,
+                "should_speak": should_speak,
             }
         except Exception as exc:
             self.current_state = "idle"
@@ -641,4 +645,35 @@ class NiraCoreBridge:
             }
         except Exception as exc:
             return {"success": False, "error": str(exc)}
+
+    def set_interaction_mode(self, mode: str) -> dict[str, Any]:
+        """Switch Nira's multimodal interaction mode (normal, silent, voice, dnd, private)."""
+        if not hasattr(self.core, "set_interaction_mode"):
+            return {"success": False, "error": "Interaction mode control unavailable."}
+        ok = self.core.set_interaction_mode(mode)
+        if ok:
+            return {
+                "success": True,
+                "mode": self.core.get_interaction_mode(),
+                "should_speak": self.core.should_speak(),
+            }
+        return {"success": False, "error": f"Unsupported interaction mode: {mode}"}
+
+    def get_interaction_mode(self) -> str:
+        """Return active interaction mode."""
+        if hasattr(self.core, "get_interaction_mode"):
+            return self.core.get_interaction_mode()
+        return "normal"
+
+    def authenticate_windows_hello(self) -> dict[str, Any]:
+        """Trigger Windows Hello fallback authentication."""
+        if not hasattr(self.core, "authenticate_with_windows_hello"):
+            return {"success": False, "error": "Windows Hello fallback unavailable."}
+        return self.core.authenticate_with_windows_hello()
+
+    def get_os_watchdog_status(self) -> dict[str, Any]:
+        """Return Guardian OS watchdog registration command and status preview."""
+        if not hasattr(self.core, "os_watchdog_status"):
+            return {"available": False}
+        return self.core.os_watchdog_status()
 

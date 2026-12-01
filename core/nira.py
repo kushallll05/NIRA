@@ -128,6 +128,8 @@ from web.search_engine import WebSearchEngine
 from threading import Condition, local
 from core.paths import get_app_dir, get_bundle_dir, get_data_dir, resolve_resource
 from core.state.state import NiraState, VALID_INTERACTION_MODES
+from guardian.os_watchdog import WindowsWatchdogManager
+from security.authentication.windows_hello import WindowsHelloAuthenticator
 from tools.communication import (
     CommDraftMessageTool,
     CommExtractActionItemsTool,
@@ -182,6 +184,8 @@ class NiraCore:
         self.events = EventBus()
         self.vault = SecureVault(events=self.events)
         self.speaker_verifier = SpeakerVerifier()
+        self.windows_hello = WindowsHelloAuthenticator()
+        self.os_watchdog = WindowsWatchdogManager()
         self.voice_auth_session = AuthSession(
             authenticator=self.vault.authenticator,
             ttl_seconds=300.0,
@@ -1190,6 +1194,37 @@ class NiraCore:
             )
             return True
         return False
+
+    def authenticate_with_windows_hello(
+        self,
+        message: str = "Verify identity for NIRA protected action",
+    ) -> dict[str, Any]:
+        """Verify user presence via Windows Hello as an authenticated fallback."""
+        result = self.windows_hello.verify(message=message)
+        if result.success:
+            self.voice_auth_session.grant_verified_session()
+            self.speaker_verifier.reset_lockout()
+            self._unauthenticated_voice_goals.clear()
+            self.events.publish(
+                NiraEvent(
+                    name=VOICE_AUTH_VERIFIED,
+                    data={"authenticated": True, "method": "windows_hello"},
+                )
+            )
+        return {
+            "success": result.success,
+            "status": result.status,
+            "reason": result.reason,
+        }
+
+    def os_watchdog_status(self) -> dict[str, Any]:
+        """Return safe inspection data for the OS-level Guardian watchdog task."""
+        preview = self.os_watchdog.register(dry_run=True)
+        return {
+            "task_name": preview.task_name,
+            "supervisor_command": self.os_watchdog.supervisor_command_line(),
+            "register_command": preview.command,
+        }
 
     def clear_speaker_voice(self) -> bool:
         """Remove enrolled biometric speaker profile."""

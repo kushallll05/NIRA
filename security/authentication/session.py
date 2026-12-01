@@ -48,6 +48,11 @@ class AuthSession:
         if self.is_authenticated:
             self._last_active_time = time.time()
 
+    def grant_verified_session(self) -> None:
+        """Mark session authenticated after an external OS-verified fallback (e.g., Windows Hello)."""
+        self._authenticated = True
+        self._last_active_time = time.time()
+
     def invalidate(self) -> None:
         """Explicitly end the authenticated session."""
         self._authenticated = False
