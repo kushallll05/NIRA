@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from perception.camera import CameraPerception
-from perception.permissions import PerceptionModality, PerceptionPermissionGate
+from perception.permissions import PerceptionPermissionGate
 from perception.screen import ScreenPerception
 from perception.vision import VisionConnector
 from tools.base import Tool

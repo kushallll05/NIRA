@@ -10,7 +10,7 @@ import pytest
 
 from autonomy.action_resolver import ActionResolver
 from autonomy.goals import Goal
-from autonomy.planning import PlanStep, PlanningEngine
+from autonomy.planning import PlanningEngine
 from cognition.engine import CognitiveEngine
 from cognition.model import LanguageModel, is_vision_model_name
 from cognition.model_manager import ModelManager

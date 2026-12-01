@@ -14,7 +14,7 @@ from core.events.types import (
 )
 from core.identity.identity import NiraIdentity
 from core.runtime import NiraRuntime
-from core.state.state import NiraState
+from core.state.state import NiraState, VALID_INTERACTION_MODES
 from core.state.manager import NiraStateManager
 
 from cognition.model import LanguageModel
@@ -127,7 +127,6 @@ from web.research_engine import WebResearchEngine
 from web.search_engine import WebSearchEngine
 from threading import Condition, local
 from core.paths import get_app_dir, get_bundle_dir, get_data_dir, resolve_resource
-from core.state.state import NiraState, VALID_INTERACTION_MODES
 from guardian.os_watchdog import WindowsWatchdogManager
 from security.authentication.windows_hello import WindowsHelloAuthenticator
 from tools.communication import (

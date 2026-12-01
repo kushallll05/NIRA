@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 import numpy as np
 from PyQt6.QtWidgets import QApplication
-import pytest
 
 from cognition.model import LanguageModel
 from core.bridge import NiraCoreBridge

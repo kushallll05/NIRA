@@ -1,6 +1,5 @@
 import asyncio
 import inspect
-import re
 import subprocess
 import tempfile
 import threading

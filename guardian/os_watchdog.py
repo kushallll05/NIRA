@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any
 
 from core.paths import get_app_dir, is_frozen
 
