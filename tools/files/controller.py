@@ -51,11 +51,33 @@ class FileController:
             return False
 
     def _is_secret_file(self, path: Path) -> bool:
-        """Block direct reads of local credential files such as .env."""
+        """Block direct reads/writes of local credential files such as .env."""
         name = path.name.lower()
         if name in {".env.example", ".env.template", ".env.sample"}:
             return False
         return name == ".env" or name.startswith(".env.")
+
+    def _check_access(self, resolved: Path, tool_name: str) -> ToolResult | None:
+        """Enforce vault, secret-file, and system-directory boundaries uniformly."""
+        if self._is_vault_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name=tool_name,
+                error="Access denied: Secure Vault storage is protected from standard file operations.",
+            )
+        if self._is_secret_file(resolved):
+            return ToolResult(
+                success=False,
+                tool_name=tool_name,
+                error="Access denied: Environment secret files are forbidden for standard file operations.",
+            )
+        if self._is_protected(resolved):
+            return ToolResult(
+                success=False,
+                tool_name=tool_name,
+                error="Access denied: Protected system directory operation is forbidden.",
+            )
+        return None
 
     # -------------------------------------------------------------------------
     # Core File Operations
@@ -65,26 +87,9 @@ class FileController:
         """Read text from a file up to max_bytes."""
         resolved = self._resolve_path(path)
 
-        if self._is_vault_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.read_text",
-                error="Access denied: Secure Vault storage is protected from standard file operations.",
-            )
-
-        if self._is_secret_file(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.read_text",
-                error="Access denied: Environment secret files cannot be read via file tools.",
-            )
-
-        if self._is_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.read_text",
-                error="Access denied: System-protected directory cannot be read via file tools.",
-            )
+        denied = self._check_access(resolved, "file.read_text")
+        if denied is not None:
+            return denied
 
         if not resolved.exists():
             return ToolResult(
@@ -133,19 +138,9 @@ class FileController:
         """Write text to a file, creating parent directories if needed."""
         resolved = self._resolve_path(path)
 
-        if self._is_vault_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.write_text",
-                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
-            )
-
-        if self._is_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.write_text",
-                error=f"Writing to protected system directory is forbidden: '{path}'",
-            )
+        denied = self._check_access(resolved, "file.write_text")
+        if denied is not None:
+            return denied
 
         if resolved.exists() and not overwrite:
             return ToolResult(
@@ -181,19 +176,9 @@ class FileController:
         """Append text to a file, creating parent directories if needed."""
         resolved = self._resolve_path(path)
 
-        if self._is_vault_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.append_text",
-                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
-            )
-
-        if self._is_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.append_text",
-                error=f"Writing to protected system directory is forbidden: '{path}'",
-            )
+        denied = self._check_access(resolved, "file.append_text")
+        if denied is not None:
+            return denied
 
         try:
             resolved.parent.mkdir(parents=True, exist_ok=True)
@@ -227,12 +212,9 @@ class FileController:
         """List files and folders in a directory."""
         resolved = self._resolve_path(path)
 
-        if self._is_vault_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.list_directory",
-                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
-            )
+        denied = self._check_access(resolved, "file.list_directory")
+        if denied is not None:
+            return denied
 
         if not resolved.exists():
             return ToolResult(
@@ -253,7 +235,7 @@ class FileController:
 
             iterator = resolved.rglob("*") if recursive else resolved.iterdir()
             for entry in iterator:
-                if self._is_vault_protected(entry):
+                if self._is_vault_protected(entry) or self._is_secret_file(entry):
                     continue
                 if len(items) >= max_items:
                     break
@@ -291,12 +273,9 @@ class FileController:
         """Get file or directory metadata."""
         resolved = self._resolve_path(path)
 
-        if self._is_vault_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.file_info",
-                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
-            )
+        denied = self._check_access(resolved, "file.file_info")
+        if denied is not None:
+            return denied
 
         if not resolved.exists():
             return ToolResult(
@@ -334,25 +313,15 @@ class FileController:
         """Delete a file safely."""
         resolved = self._resolve_path(path)
 
-        if self._is_vault_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.delete_file",
-                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
-            )
+        denied = self._check_access(resolved, "file.delete_file")
+        if denied is not None:
+            return denied
 
         if not resolved.exists():
             return ToolResult(
                 success=False,
                 tool_name="file.delete_file",
                 error=f"File not found: '{path}'",
-            )
-
-        if self._is_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.delete_file",
-                error=f"Deleting protected system files is forbidden: '{path}'",
             )
 
         if resolved.is_dir():
@@ -386,12 +355,9 @@ class FileController:
         """Read and extract text from documents (Word, Excel, Text, PDF)."""
         resolved = self._resolve_path(path)
 
-        if self._is_vault_protected(resolved):
-            return ToolResult(
-                success=False,
-                tool_name="file.read_document",
-                error=f"Access denied: Secure Vault storage is protected from standard file operations.",
-            )
+        denied = self._check_access(resolved, "file.read_document")
+        if denied is not None:
+            return denied
 
         if not resolved.exists():
             return ToolResult(
