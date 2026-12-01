@@ -315,6 +315,13 @@ class NiraControlCenterWindow(QWidget):
         self.autonomy_combo.setStyleSheet(self._combo_style())
         self.apply_autonomy_btn = self._make_action_btn("SET AUTONOMY", self._on_set_autonomy)
 
+        mode_lbl = QLabel("MODE:")
+        mode_lbl.setStyleSheet(f"color: {self.PAPER}; font-family: Consolas; font-size: 11px; font-weight: bold;")
+        self.interaction_mode_combo = QComboBox()
+        self.interaction_mode_combo.addItems(["normal", "silent", "voice", "dnd", "private"])
+        self.interaction_mode_combo.setStyleSheet(self._combo_style())
+        self.apply_mode_btn = self._make_action_btn("SET MODE", self._on_set_interaction_mode)
+
         self.goal_select_combo = QComboBox()
         self.goal_select_combo.setStyleSheet(self._combo_style())
         self.cancel_goal_btn = self._make_action_btn("CANCEL GOAL", self._on_cancel_goal, variant="warn")
@@ -322,6 +329,10 @@ class NiraControlCenterWindow(QWidget):
         ctrl_row.addWidget(lbl)
         ctrl_row.addWidget(self.autonomy_combo)
         ctrl_row.addWidget(self.apply_autonomy_btn)
+        ctrl_row.addSpacing(8)
+        ctrl_row.addWidget(mode_lbl)
+        ctrl_row.addWidget(self.interaction_mode_combo)
+        ctrl_row.addWidget(self.apply_mode_btn)
         ctrl_row.addSpacing(12)
         ctrl_row.addWidget(self.goal_select_combo, 1)
         ctrl_row.addWidget(self.cancel_goal_btn)
@@ -464,11 +475,19 @@ class NiraControlCenterWindow(QWidget):
             f"QLineEdit {{ background: {self.SURFACE}; color: {self.PAPER}; border: 1px solid {self.MUTED}; padding: 4px 8px; font-family: Consolas; font-size: 11px; }}"
         )
         self.unlock_voice_pin_btn = self._make_action_btn("UNLOCK PIN FALLBACK", self._on_unlock_voice_pin)
+        self.windows_hello_btn = self._make_action_btn("WINDOWS HELLO", self._on_windows_hello_unlock)
         self.clear_voice_btn = self._make_action_btn("CLEAR VOICE PROFILE", self._on_clear_voice_profile, variant="paper")
         v_row.addWidget(self.voice_pin_input, 1)
         v_row.addWidget(self.unlock_voice_pin_btn)
+        v_row.addWidget(self.windows_hello_btn)
         v_row.addWidget(self.clear_voice_btn)
         voice_layout.addLayout(v_row)
+
+        self.os_watchdog_label = QLabel("OS WATCHDOG: checking...")
+        self.os_watchdog_label.setStyleSheet(
+            f"color: {self.MUTED}; font-family: Consolas; font-size: 10px;"
+        )
+        voice_layout.addWidget(self.os_watchdog_label)
         layout.addWidget(voice_box)
 
         self.audit_display = self._make_browser()
@@ -581,11 +600,12 @@ class NiraControlCenterWindow(QWidget):
         ticks = tel.get("tick_count", 0)
         cycles = tel.get("cycle_count", 0)
         autonomy = str(tel.get("autonomy_level", "unknown")).upper()
+        imode = str(tel.get("interaction_mode", "normal")).upper()
         model = str(tel.get("model_name", "UNKNOWN")).upper()
 
         self.telemetry_strip.setText(
             f"  VER {app_ver} (ID {id_ver}) | RUNTIME: {runtime_str} ({uptime:.1f}s / {ticks}t / {cycles}c) "
-            f"| AUTONOMY: {autonomy} | MODEL: {model}"
+            f"| AUTONOMY: {autonomy} | MODE: {imode} | MODEL: {model}"
         )
 
         if tel.get("emergency_stop_triggered"):
@@ -607,6 +627,11 @@ class NiraControlCenterWindow(QWidget):
             self.autonomy_combo.setCurrentIndex(idx)
         self.autonomy_combo.setEnabled(not safe_mode)
         self.apply_autonomy_btn.setEnabled(not safe_mode)
+
+        imode = str(tel.get("interaction_mode", "normal"))
+        midx = self.interaction_mode_combo.findText(imode)
+        if midx >= 0:
+            self.interaction_mode_combo.setCurrentIndex(midx)
 
         goals = snap.get("goals", [])
         self.goal_select_combo.clear()
@@ -782,6 +807,14 @@ class NiraControlCenterWindow(QWidget):
             self.voice_identity_label.setText("VOICE PROFILE: UNAVAILABLE")
             self.clear_voice_btn.setEnabled(False)
 
+        wd = sec.get("os_watchdog", {})
+        if isinstance(wd, dict) and wd.get("task_name"):
+            self.os_watchdog_label.setText(
+                f"OS WATCHDOG: {wd.get('task_name')} | CMD: {wd.get('supervisor_command', '')}"
+            )
+        else:
+            self.os_watchdog_label.setText("OS WATCHDOG: UNAVAILABLE")
+
         audits = sec.get("audits", [])
         if not audits:
             self.audit_display.setHtml("<p>No recent audit events logged.</p>")
@@ -893,6 +926,10 @@ class NiraControlCenterWindow(QWidget):
         level = self.autonomy_combo.currentText()
         self._run_async("set_autonomy", self.bridge.set_autonomy_level, level)
 
+    def _on_set_interaction_mode(self):
+        mode = self.interaction_mode_combo.currentText()
+        self._run_async("set_interaction_mode", self.bridge.set_interaction_mode, mode)
+
     def _on_cancel_goal(self):
         gid = self.goal_select_combo.currentData()
         if gid:
@@ -954,6 +991,9 @@ class NiraControlCenterWindow(QWidget):
             return
         self.voice_pin_input.clear()
         self._run_async("unlock_voice_pin", self.bridge.unlock_voice_pin_fallback, pin)
+
+    def _on_windows_hello_unlock(self):
+        self._run_async("windows_hello_unlock", self.bridge.authenticate_windows_hello)
 
     def _on_clear_voice_profile(self):
         if self._confirm_action(

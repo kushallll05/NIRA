@@ -401,6 +401,7 @@ class NiraCoreBridge:
                 "is_running": bool(getattr(runtime, "is_running", False) if runtime else False),
                 "cycle_count": int(getattr(internal_loop, "cycle_count", 0) if internal_loop else 0),
                 "autonomy_level": autonomy_level,
+                "interaction_mode": self.get_interaction_mode(),
                 "model_name": str(model_name),
                 "model_mode": str(model_mode),
                 "safe_mode": bool(guardian_snap.get("safe_mode", getattr(guardian, "safe_mode", False))),
@@ -442,6 +443,10 @@ class NiraCoreBridge:
                     if hasattr(self.core, "voice_identity_status")
                     else {}
                 ),
+                "windows_hello_available": bool(
+                    getattr(getattr(self.core, "windows_hello", None), "is_available", lambda: False)()
+                ),
+                "os_watchdog": self.get_os_watchdog_status(),
                 "audits": audits,
                 "pending_approvals": self.get_pending_approvals(),
             },
