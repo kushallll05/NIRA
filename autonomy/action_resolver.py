@@ -8,6 +8,7 @@ from cognition.tool_selector import ToolSelector
 from perception.routing import match_perception_command
 from tools.action import Action
 from tools.browser.browser import clean_search_query
+from tools.communication.routing import match_communication_command
 from tools.registry import ToolRegistry
 
 
@@ -756,6 +757,17 @@ class ActionResolver:
         perc_match = match_perception_command(description)
         if perc_match is not None:
             tool_name, args, _target = perc_match
+            if self.registry.has(tool_name):
+                return Action(
+                    tool_name=tool_name,
+                    arguments=args,
+                    description=description,
+                )
+
+        # Communication & Productivity (Phase 20 / 25)
+        comm_match = match_communication_command(description)
+        if comm_match is not None:
+            tool_name, args = comm_match
             if self.registry.has(tool_name):
                 return Action(
                     tool_name=tool_name,

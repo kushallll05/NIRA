@@ -9,6 +9,7 @@ from cognition.model import LanguageModel
 from perception.routing import match_perception_command
 from tools.action import Action
 from tools.browser.browser import clean_search_query
+from tools.communication.routing import match_communication_command
 from tools.registry import ToolRegistry
 
 
@@ -754,6 +755,17 @@ class ToolSelector:
         perc_match = match_perception_command(instruction)
         if perc_match is not None:
             tool_name, args, _target = perc_match
+            if self.registry.has(tool_name):
+                return self._build_action(
+                    instruction=instruction,
+                    tool_name=tool_name,
+                    arguments=args,
+                )
+
+        # Communication & Productivity (Phase 20 / 25)
+        comm_match = match_communication_command(instruction)
+        if comm_match is not None:
+            tool_name, args = comm_match
             if self.registry.has(tool_name):
                 return self._build_action(
                     instruction=instruction,
