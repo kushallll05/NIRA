@@ -30,6 +30,7 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Phase 21 — Windows Hello Fallback, OS Guardian Watchdog & Bridge Mode Controls**: Added fail-closed `WindowsHelloAuthenticator` (`security/authentication/windows_hello.py`) + `AuthSession.grant_verified_session()`, `WindowsWatchdogManager` (`guardian/os_watchdog.py`) for Task Scheduler supervision, and `NiraCoreBridge` wiring for `set_interaction_mode`, `should_speak`, `authenticate_windows_hello`, and `get_os_watchdog_status`, verified by `tests/test_phase21_os_security_and_ui_modes.py`.
 - [x] **Phase 22 — Control Center UI Integration**: Exposed `interaction_mode` selector (`normal`, `silent`, `voice`, `dnd`, `private`), `MODE:` telemetry strip indicator, `WINDOWS HELLO` fallback button, and `OS WATCHDOG` command preview in `NiraControlCenterWindow` (`ui/control_center.py`) and `NiraCoreBridge.get_control_center_snapshot()`, verified by `tests/test_phase22_ui_controls.py`.
 - [x] **Phase 23 — Release Packaging Refresh**: Added `tools.communication.*`, `guardian.os_watchdog`, and `security.authentication.windows_hello` to `HIDDEN_IMPORTS` (`47` total) in `distribution/build_config.py`, rebuilt and verified `dist\NIRA\NIRA.exe` (`1.6.0`) and `dist\NIRA-1.6.0-win64-portable.zip`.
+- [x] **Phase 24 — Natural-Language Mode Commands & Chat UI Mode Selector**: Added deterministic mode-switch phrase handling (`reply in text`, `don't speak`, `speak again`, `do not disturb`, `private mode`, `normal mode`) in `NiraCore` (`chat` / `chat_stream`), plus a clickable `MODE:` badge cycling button in `NiraChatWindow` (`ui/chat_window.py`) synced with `NiraCoreBridge`, verified by `tests/test_phase24_mode_commands_and_chat_ui.py`.
 
 ---
 
@@ -47,7 +48,8 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Commit Phase 21 Windows Hello, OS Watchdog & Bridge Mode Controls**: Committed in `1118e35`.
 - [x] **Commit Codebase Audit & Safe Cleanup**: Committed in `3d719e6`.
 - [x] **Commit Phase 22 Control Center UI Integration**: Committed in `a18ea22`.
-- [ ] **Commit Phase 23 Release Packaging Refresh**: Stage and commit `distribution/build_config.py` and `TASKS.md`.
+- [x] **Commit Phase 23 Release Packaging Refresh**: Committed in `af178bc`.
+- [ ] **Commit Phase 24 Natural-Language Mode Commands & Chat UI Selector**: Stage and commit `core/nira.py`, `ui/chat_window.py`, `tests/test_phase24_mode_commands_and_chat_ui.py`, and `TASKS.md`.
 
 ---
 

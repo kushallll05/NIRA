@@ -877,6 +877,72 @@ class NiraCore:
 
         return response
     
+    _MODE_COMMAND_PHRASES: dict[str, tuple[str, ...]] = {
+        "silent": (
+            "reply in text",
+            "text only",
+            "text-only",
+            "don't speak",
+            "dont speak",
+            "do not speak",
+            "silent mode",
+            "mute voice",
+        ),
+        "dnd": (
+            "do not disturb",
+            "dnd mode",
+        ),
+        "private": (
+            "private mode",
+            "incognito mode",
+        ),
+        "voice": (
+            "voice only",
+            "voice-only",
+            "speak again",
+            "voice mode",
+        ),
+        "normal": (
+            "normal mode",
+            "default mode",
+        ),
+    }
+
+    _MODE_CONFIRMATIONS: dict[str, str] = {
+        "normal": "Switched to normal mode.",
+        "silent": "Switched to silent mode. I will reply in text without speaking.",
+        "voice": "Switched to voice mode. Spoken responses are enabled.",
+        "dnd": "Switched to Do Not Disturb mode. Spoken interruptions are muted.",
+        "private": "Switched to private mode. New memories will not be saved.",
+    }
+
+    def _try_handle_mode_command(self, user_input: str) -> str | None:
+        """Handle explicit multimodal mode-switch phrases without calling the LLM."""
+        normalized = " ".join(str(user_input or "").strip().lower().rstrip(".!?").split())
+        if not normalized or len(normalized) > 64:
+            return None
+
+        for mode, phrases in self._MODE_COMMAND_PHRASES.items():
+            if any(normalized == p or normalized.startswith(f"switch to {p}") or normalized.startswith(f"enable {p}") for p in phrases):
+                self.set_interaction_mode(mode)
+                reply = self._MODE_CONFIRMATIONS[mode]
+                self.conversation.add_user_message(user_input)
+                self.conversation.add_assistant_message(reply)
+                self.events.publish(
+                    NiraEvent(
+                        name="conversation.user_message",
+                        data={"content": user_input, "intent": "mode_switch", "requires_action": False},
+                    )
+                )
+                self.events.publish(
+                    NiraEvent(
+                        name="conversation.assistant_message",
+                        data={"content": reply, "intent": "mode_switch", "interaction_mode": mode},
+                    )
+                )
+                return reply
+        return None
+
     def chat(self, user_input: str) -> str:
         """
         Hold a conversation with Nira.
@@ -891,6 +957,10 @@ class NiraCore:
         6. Return the text response.
         """
         self.state.update_interaction()
+
+        mode_reply = self._try_handle_mode_command(user_input)
+        if mode_reply is not None:
+            return mode_reply
 
         # 1. Classify intent BEFORE generating the response so we can
         #    include goal info in the event payload.
@@ -959,6 +1029,10 @@ class NiraCore:
 
     def chat_stream(self, user_input: str, on_token) -> str:
         self.state.update_interaction()
+        mode_reply = self._try_handle_mode_command(user_input)
+        if mode_reply is not None:
+            on_token(mode_reply)
+            return mode_reply
         intent = self.cognitive_engine.understand_intent(user_input)
 
         self.events.publish(

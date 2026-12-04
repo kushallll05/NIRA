@@ -517,6 +517,15 @@ class NiraChatWindow(QWidget):
         composer_header.addWidget(command_label)
         composer_header.addStretch()
 
+        self.mode_btn = QPushButton("MODE: NORMAL")
+        self.mode_btn.setFixedHeight(22)
+        self.mode_btn.setToolTip(
+            "Cycle interaction mode: normal, silent, voice, dnd, private"
+        )
+        self.mode_btn.clicked.connect(self.cycle_interaction_mode)
+        self._sync_mode_button()
+        composer_header.addWidget(self.mode_btn)
+
         self.wake_btn = QPushButton("WAKE: OFF")
         self.wake_btn.setCheckable(True)
         self.wake_btn.setFixedHeight(22)
@@ -1024,6 +1033,47 @@ class NiraChatWindow(QWidget):
                 }}
                 """
             )
+
+    def _sync_mode_button(self):
+        mode = "normal"
+        if hasattr(self.bridge, "get_interaction_mode"):
+            try:
+                mode = str(self.bridge.get_interaction_mode() or "normal").lower()
+            except Exception:
+                mode = "normal"
+        self.mode_btn.setText(f"MODE: {mode.upper()}")
+        highlighted = mode in {"silent", "dnd", "private"}
+        bg = self.ACCENT if highlighted else self.PAPER
+        border = self.INK if highlighted else self.MUTED
+        self.mode_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background: {bg};
+                color: {self.INK};
+                border: 1px solid {border};
+                border-radius: 0px;
+                font-family: Consolas;
+                font-size: 9px;
+                font-weight: bold;
+                padding: 0 8px;
+            }}
+            QPushButton:hover {{
+                background: {self.INK};
+                color: {self.ACCENT};
+            }}
+            """
+        )
+
+    def cycle_interaction_mode(self):
+        order = ("normal", "silent", "voice", "dnd", "private")
+        current = "normal"
+        if hasattr(self.bridge, "get_interaction_mode"):
+            current = str(self.bridge.get_interaction_mode() or "normal").lower()
+        idx = order.index(current) if current in order else 0
+        next_mode = order[(idx + 1) % len(order)]
+        if hasattr(self.bridge, "set_interaction_mode"):
+            self.bridge.set_interaction_mode(next_mode)
+        self._sync_mode_button()
 
     def _is_voice_busy(self) -> bool:
         return bool(
