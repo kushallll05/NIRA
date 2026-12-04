@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from tools.base import Tool
+from tools.communication.connectors import ExternalConnectorManager
 from tools.communication.controller import CommunicationController
 from tools.result import ToolResult
 
@@ -123,4 +124,71 @@ class CommSendEmailTool(Tool):
             smtp_port=port,
             sender=str(arguments.get("sender", "")),
         )
+
+
+class CommSendPlatformMessageTool(Tool):
+    name = "comm.send_platform_message"
+    description = "Send a message to Slack, Discord, Telegram, or WhatsApp via Vault credentials (requires confirmation)."
+    risk_level = "sensitive"
+
+    argument_schema = {
+        "platform": "string",
+        "message": "string",
+        "target": "string",
+    }
+    optional_arguments = {"target"}
+
+    def __init__(self, connector: ExternalConnectorManager) -> None:
+        self.connector = connector
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        return self.connector.send_platform_message(
+            platform=str(arguments.get("platform", "")),
+            message=str(arguments.get("message", "")),
+            target=str(arguments.get("target", "")),
+        )
+
+
+class CommFetchRecentEmailsTool(Tool):
+    name = "comm.fetch_recent_emails"
+    description = "Fetch and sanitize recent email headers via IMAP using Vault credentials."
+    risk_level = "controlled"
+
+    argument_schema = {
+        "limit": "integer",
+        "mailbox": "string",
+        "imap_host": "string",
+        "imap_user": "string",
+    }
+    optional_arguments = {"limit", "mailbox", "imap_host", "imap_user"}
+
+    def __init__(self, connector: ExternalConnectorManager) -> None:
+        self.connector = connector
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        try:
+            limit = int(arguments.get("limit", 5))
+        except (TypeError, ValueError):
+            limit = 5
+        return self.connector.fetch_recent_emails(
+            limit=limit,
+            mailbox=str(arguments.get("mailbox", "INBOX")),
+            imap_host=str(arguments.get("imap_host", "")),
+            imap_user=str(arguments.get("imap_user", "")),
+        )
+
+
+class CommOpenInVSCodeTool(Tool):
+    name = "comm.open_in_vscode"
+    description = "Open a permitted workspace file or folder in VS Code."
+    risk_level = "controlled"
+
+    argument_schema = {"path": "string"}
+    optional_arguments = {"path"}
+
+    def __init__(self, connector: ExternalConnectorManager) -> None:
+        self.connector = connector
+
+    def execute(self, arguments: dict[str, Any]) -> ToolResult:
+        return self.connector.open_in_vscode(path=str(arguments.get("path", ".")))
 

@@ -132,10 +132,14 @@ from security.authentication.windows_hello import WindowsHelloAuthenticator
 from tools.communication import (
     CommDraftMessageTool,
     CommExtractActionItemsTool,
+    CommFetchRecentEmailsTool,
     CommListDraftsTool,
+    CommOpenInVSCodeTool,
     CommRewriteTextTool,
     CommSendEmailTool,
+    CommSendPlatformMessageTool,
     CommunicationController,
+    ExternalConnectorManager,
 )
 
 
@@ -496,16 +500,23 @@ class NiraCore:
         self.tool_registry.register(RunWorkflowTool(runner=self.workflow_runner, store=self.workflow_store))
         self.tool_registry.register(QueryExperienceTool(reflector=self.experience_reflector))
 
-        # Communication & Productivity Tools (Phase 20)
+        # Communication & Productivity Tools (Phase 20 / 26)
         self.communication_controller = CommunicationController(
             model=self.model,
             vault=self.vault,
+        )
+        self.external_connectors = ExternalConnectorManager(
+            vault=self.vault,
+            file_controller=self.file_controller,
         )
         self.tool_registry.register(CommDraftMessageTool(controller=self.communication_controller))
         self.tool_registry.register(CommListDraftsTool(controller=self.communication_controller))
         self.tool_registry.register(CommRewriteTextTool(controller=self.communication_controller))
         self.tool_registry.register(CommExtractActionItemsTool(controller=self.communication_controller))
         self.tool_registry.register(CommSendEmailTool(controller=self.communication_controller))
+        self.tool_registry.register(CommSendPlatformMessageTool(connector=self.external_connectors))
+        self.tool_registry.register(CommFetchRecentEmailsTool(connector=self.external_connectors))
+        self.tool_registry.register(CommOpenInVSCodeTool(connector=self.external_connectors))
         self.memory_formation.enabled = (self.state.interaction_mode != "private")
         self.tool_selector = ToolSelector(
             model=self.model,

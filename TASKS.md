@@ -32,6 +32,7 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Phase 23 — Release Packaging Refresh**: Added `tools.communication.*`, `guardian.os_watchdog`, and `security.authentication.windows_hello` to `HIDDEN_IMPORTS` (`47` total) in `distribution/build_config.py`, rebuilt and verified `dist\NIRA\NIRA.exe` (`1.6.0`) and `dist\NIRA-1.6.0-win64-portable.zip`.
 - [x] **Phase 24 — Natural-Language Mode Commands & Chat UI Mode Selector**: Added deterministic mode-switch phrase handling (`reply in text`, `don't speak`, `speak again`, `do not disturb`, `private mode`, `normal mode`) in `NiraCore` (`chat` / `chat_stream`), plus a clickable `MODE:` badge cycling button in `NiraChatWindow` (`ui/chat_window.py`) synced with `NiraCoreBridge`, verified by `tests/test_phase24_mode_commands_and_chat_ui.py`.
 - [x] **Phase 25 — Communication Intent Routing**: Added shared `match_communication_command()` (`tools/communication/routing.py`) and wired it into `ActionResolver` and `ToolSelector` for `comm.draft_message`, `comm.list_drafts`, `comm.rewrite_text`, `comm.extract_action_items`, and approval-gated `comm.send_email`, verified by `tests/test_phase25_comm_routing.py`.
+- [x] **Phase 26 — External Messaging, IMAP & VS Code Connectors**: Added `ExternalConnectorManager` (`tools/communication/connectors.py`) + 3 tools (`comm.send_platform_message` for Slack/Discord/Telegram/WhatsApp gated by `sensitive` approval + Vault secrets, `comm.fetch_recent_emails` via IMAP + `TrustBoundary` sanitization, and `comm.open_in_vscode` with `FileController._check_access` guards), wired into `NiraCore` and `distribution/build_config.py`, verified by `tests/test_phase26_final_completion.py`.
 
 ---
 
@@ -51,7 +52,8 @@ Synced with [`PRD.md`](file:///k:/VS%20codes'/NIRA/PRD.md) and verified reposito
 - [x] **Commit Phase 22 Control Center UI Integration**: Committed in `a18ea22`.
 - [x] **Commit Phase 23 Release Packaging Refresh**: Committed in `af178bc`.
 - [x] **Commit Phase 24 Natural-Language Mode Commands & Chat UI Selector**: Committed in `aaa1a1b`.
-- [ ] **Commit Phase 25 Communication Intent Routing**: Stage and commit `tools/communication/__init__.py`, `tools/communication/routing.py`, `autonomy/action_resolver.py`, `cognition/tool_selector.py`, `tests/test_phase25_comm_routing.py`, and `TASKS.md`.
+- [x] **Commit Phase 25 Communication Intent Routing**: Committed in `9494b89`.
+- [ ] **Commit Phase 26 External Connectors & Final Spec Completion**: Stage and commit `tools/communication/`, `core/nira.py`, `distribution/build_config.py`, `tests/test_phase26_final_completion.py`, and `TASKS.md`.
 
 ---
 
